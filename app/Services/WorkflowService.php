@@ -37,14 +37,7 @@ final class WorkflowService
      */
     public function allowedTransitions(Issue $issue, User $user): Collection
     {
-        if ($user->is_admin) {
-            return $this->excludeUnreopenableStatuses(
-                $this->excludeUnclosableStatuses(IssueStatus::query()->orderBy('position')->get(), $issue),
-                $issue,
-            );
-        }
-
-        $roleIds = $this->roleIdsFor($issue, $user);
+        $roleIds = $this->roleIdsForWorkflow($issue, $user);
 
         if ($roleIds->isEmpty()) {
             return collect();
@@ -69,7 +62,8 @@ final class WorkflowService
      * creator's roles, counting the rows that apply to the author since the
      * creator is the author. With no such row the tracker's default status
      * is the only choice — Redmine's Issue#new_statuses_allowed_to for a new
-     * record. Administrators may pick any status.
+     * record. An administrator counts every role, as roles_for_workflow
+     * gives them.
      *
      * @return Collection<int, IssueStatus>
      */
@@ -78,11 +72,7 @@ final class WorkflowService
         $default = IssueStatus::query()->whereKey($tracker->default_status_id)->first()
             ?? IssueStatus::query()->orderBy('position')->first();
 
-        if ($creator->is_admin) {
-            return IssueStatus::query()->orderBy('position')->get();
-        }
-
-        $roleIds = $this->authorization->rolesFor($creator, $project)->pluck('id');
+        $roleIds = $this->workflowRoleIds($project, $creator);
 
         $statusIds = $roleIds->isEmpty() ? collect() : WorkflowTransition::query()
             ->where('tracker_id', $tracker->id)
@@ -227,9 +217,17 @@ final class WorkflowService
      */
     private function roleIdsForWorkflow(Issue $issue, User $user): Collection
     {
+        return $this->workflowRoleIds($issue->loadMissing('project')->project, $user);
+    }
+
+    /**
+     * @return Collection<int, int>
+     */
+    private function workflowRoleIds(Project $project, User $user): Collection
+    {
         $roles = $user->is_admin
             ? Role::query()->get()
-            : $this->authorization->rolesFor($user, $issue->loadMissing('project')->project);
+            : $this->authorization->rolesFor($user, $project);
 
         return $roles
             ->filter(fn (Role $role): bool => $role->hasPermission('add_issues') || $role->hasPermission('edit_issues'))
@@ -252,14 +250,6 @@ final class WorkflowService
             ->groupBy('custom_field_id')
             ->map(fn (Collection $rows): Collection => $rows->pluck('role_id')->map(fn (mixed $id): int => (int) $id))
             ->all();
-    }
-
-    /**
-     * @return Collection<int, int>
-     */
-    private function roleIdsFor(Issue $issue, User $user): Collection
-    {
-        return $this->authorization->rolesFor($user, $issue->loadMissing('project')->project)->pluck('id');
     }
 
     private function authorRelationScope(Issue $issue, User $user): Closure

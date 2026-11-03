@@ -18,6 +18,25 @@ function workflowService(): WorkflowService
     return app(WorkflowService::class);
 }
 
+/**
+ * A role whose workflow allows every transition of every tracker, which
+ * an administrator follows as they follow every role (Redmine's
+ * roles_for_workflow).
+ */
+function allowEveryTransition(): void
+{
+    $role = Role::factory()->create(['permissions' => ['edit_issues']]);
+    $statusIds = IssueStatus::query()->pluck('id');
+
+    foreach (Tracker::query()->pluck('id') as $trackerId) {
+        foreach ($statusIds as $from) {
+            foreach ($statusIds as $to) {
+                WorkflowTransition::create(['tracker_id' => $trackerId, 'role_id' => $role->id, 'old_status_id' => $from, 'new_status_id' => $to]);
+            }
+        }
+    }
+}
+
 function memberWithRole(Project $project, Role $role): User
 {
     $user = User::factory()->create();
@@ -27,14 +46,19 @@ function memberWithRole(Project $project, Role $role): User
     return $user;
 }
 
-test('admins may transition an issue to any status', function () {
+test('admins follow the workflow of every role that may add or edit issues', function () {
     $admin = User::factory()->admin()->create();
-    $issue = Issue::factory()->for($project = Project::factory()->create())->create();
+    $tracker = Tracker::factory()->create();
+    $issue = Issue::factory()->for(Project::factory()->create())->create(['tracker_id' => $tracker->id]);
+    [$editTarget, $viewTarget] = IssueStatus::factory()->count(2)->create();
+    $editor = Role::factory()->create(['permissions' => ['edit_issues']]);
+    $viewer = Role::factory()->create(['permissions' => ['view_issues']]);
+    WorkflowTransition::create(['tracker_id' => $tracker->id, 'role_id' => $editor->id, 'old_status_id' => $issue->status_id, 'new_status_id' => $editTarget->id]);
+    WorkflowTransition::create(['tracker_id' => $tracker->id, 'role_id' => $viewer->id, 'old_status_id' => $issue->status_id, 'new_status_id' => $viewTarget->id]);
 
-    IssueStatus::factory()->count(3)->create();
-
-    expect(workflowService()->allowedTransitions($issue, $admin)->count())
-        ->toBe(IssueStatus::count());
+    // Redmine's roles_for_workflow: every role for an administrator, but
+    // only those Role#consider_workflow? keeps — not every status.
+    expect(workflowService()->allowedTransitions($issue, $admin)->pluck('id')->all())->toBe([$editTarget->id]);
 });
 
 test('a user only sees transitions their role is granted for the current status', function () {
@@ -44,7 +68,7 @@ test('a user only sees transitions their role is granted for the current status'
     $closed = IssueStatus::factory()->closed()->create(['name' => 'Closed']);
 
     $project = Project::factory()->create();
-    $role = Role::factory()->create(['permissions' => ['view_issues']]);
+    $role = Role::factory()->create(['permissions' => ['view_issues', 'edit_issues']]);
     $user = memberWithRole($project, $role);
 
     WorkflowTransition::create([
@@ -66,7 +90,7 @@ test('a transition restricted to the author is only available to the issue autho
     $closed = IssueStatus::factory()->closed()->create();
 
     $project = Project::factory()->create();
-    $role = Role::factory()->create(['permissions' => ['view_issues']]);
+    $role = Role::factory()->create(['permissions' => ['view_issues', 'edit_issues']]);
     $author = memberWithRole($project, $role);
     $otherMember = memberWithRole($project, $role);
 
@@ -199,6 +223,8 @@ test('an issue blocked by an open issue cannot transition to a closed status, ev
         'relation_type' => 'blocks',
     ]);
 
+    allowEveryTransition();
+
     $allowed = workflowService()->allowedTransitions($issue, $admin);
 
     expect($allowed->pluck('id'))->not->toContain($closed->id)
@@ -219,6 +245,8 @@ test('once the blocking issue is closed, the blocked issue can transition to a c
         'relation_type' => 'blocks',
     ]);
 
+    allowEveryTransition();
+
     expect($issue->isBlocked())->toBeFalse()
         ->and(workflowService()->allowedTransitions($issue, $admin)->pluck('id'))->toContain($closed->id);
 });
@@ -230,6 +258,8 @@ test('an issue with an open subtask cannot transition to a closed status', funct
     $closed = IssueStatus::factory()->closed()->create();
     $parent = Issue::factory()->for($project)->create(['status_id' => $open->id]);
     Issue::factory()->for($project)->create(['status_id' => $open->id, 'parent_id' => $parent->id]);
+
+    allowEveryTransition();
 
     expect($parent->hasOpenChildren())->toBeTrue()
         ->and(workflowService()->allowedTransitions($parent, $admin)->pluck('id'))->not->toContain($closed->id);
@@ -247,6 +277,8 @@ test('the current status always stays selectable even when the issue is blocked'
         'relation_type' => 'blocks',
     ]);
 
+    allowEveryTransition();
+
     expect(workflowService()->allowedTransitions($issue, $admin)->pluck('id'))->toContain($closed->id);
 });
 
@@ -258,6 +290,8 @@ test('a subtask of a closed parent cannot transition to an open status', functio
     $closed = IssueStatus::factory()->closed()->create();
     $parent = Issue::factory()->for($project)->create(['status_id' => $closed->id]);
     $child = Issue::factory()->for($project)->create(['status_id' => $closed->id, 'parent_id' => $parent->id]);
+
+    allowEveryTransition();
 
     expect($child->isReopenable())->toBeFalse()
         ->and(workflowService()->allowedTransitions($child, $admin)->pluck('id'))
@@ -274,6 +308,8 @@ test('a subtask of a closed grandparent cannot transition to an open status eith
     $parent = Issue::factory()->for($project)->create(['status_id' => $open->id, 'parent_id' => $grandparent->id]);
     $child = Issue::factory()->for($project)->create(['status_id' => $closed->id, 'parent_id' => $parent->id]);
 
+    allowEveryTransition();
+
     expect($child->isReopenable())->toBeFalse()
         ->and(workflowService()->allowedTransitions($child, $admin)->pluck('id'))->not->toContain($open->id);
 });
@@ -285,6 +321,8 @@ test('once the closed parent reopens, its subtask can transition to an open stat
     $closed = IssueStatus::factory()->closed()->create();
     $parent = Issue::factory()->for($project)->create(['status_id' => $open->id]);
     $child = Issue::factory()->for($project)->create(['status_id' => $closed->id, 'parent_id' => $parent->id]);
+
+    allowEveryTransition();
 
     expect($child->isReopenable())->toBeTrue()
         ->and(workflowService()->allowedTransitions($child, $admin)->pluck('id'))->toContain($open->id);
@@ -305,6 +343,8 @@ test('the current status always stays selectable even when the issue is not reop
     $anotherClosed = IssueStatus::factory()->closed()->create();
     $parent = Issue::factory()->for($project)->create(['status_id' => $closed->id]);
     $child = Issue::factory()->for($project)->create(['status_id' => $anotherClosed->id, 'parent_id' => $parent->id]);
+
+    allowEveryTransition();
 
     expect(workflowService()->allowedTransitions($child, $admin)->pluck('id'))->toContain($anotherClosed->id);
 });
