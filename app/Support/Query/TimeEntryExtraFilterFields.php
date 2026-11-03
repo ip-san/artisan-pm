@@ -210,7 +210,7 @@ final class TimeEntryExtraFilterFields
     /**
      * Redmine's sql_for_issue_id_field (a :tree filter): "is" the given
      * issues, "contains" them and every issue below them, none/any: no
-     * issue / some issue.
+     * issue / some issue. The issue column sorts by the issue number.
      */
     private function issueId(): FilterableField
     {
@@ -251,6 +251,8 @@ final class TimeEntryExtraFilterFields
 
                 return $query->whereIn($column, $ids);
             },
+            // Redmine's "issues.id": the issue number, a hidden issue's too (its cell shows it).
+            sorter: fn (Builder $query, string $direction): Builder => $query->orderBy($query->qualifyColumn('issue_id'), $direction),
         );
     }
 

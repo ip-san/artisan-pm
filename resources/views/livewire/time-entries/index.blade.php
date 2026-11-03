@@ -40,10 +40,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     /**
      * Columns selectable for display/CSV export — mirrors issues.index's
-     * own DISPLAY_COLUMNS (Redmine's TimeEntryQuery columns). Sorting by
-     * a column that isn't a registered filter field (project_id here,
-     * tweek) is a harmless no-op rather than a real sort, same as any
-     * unregistered column on the issues list.
+     * own DISPLAY_COLUMNS (Redmine's TimeEntryQuery columns). Which of
+     * them sort, and how, is ListsTimeEntries::isSortableColumn().
      *
      * @var array<string, string>
      */
@@ -790,12 +788,16 @@ new #[Layout('components.layouts.app')] class extends Component
                         @endif
                         @foreach ($columns as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
-                                <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                @if ($this->isSortableColumn($columnKey))
+                                    <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                        {{ $this->availableColumns[$columnKey] ?? $columnKey }}
+                                        @if ($sortKey === $columnKey)
+                                            <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                                        @endif
+                                    </button>
+                                @else
                                     {{ $this->availableColumns[$columnKey] ?? $columnKey }}
-                                    @if ($sortKey === $columnKey)
-                                        <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
-                                    @endif
-                                </button>
+                                @endif
                             </th>
                         @endforeach
                         @if ($this->canManage)

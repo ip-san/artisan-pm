@@ -101,75 +101,110 @@ final class TimeEntryColumns
     }
 
     /**
-     * Orders $query by one of these columns, through a correlated subquery
-     * that sees only issues the viewer may see and custom field values in
+     * Orders $query by one of these columns, through correlated subqueries
+     * that see only issues the viewer may see and custom field values in
      * projects where the viewer may see the field. Blank sorts first
      * ascending, last descending, as the custom field columns of the issue
-     * list do. Returns false for a key it does not sort (a multi-value
-     * field, a field not offered).
+     * list do. Returns false for a key it does not sort (sortable()).
      *
      * @param  Builder<TimeEntry>  $query
      */
     public function applySort(Builder $query, string $key, string $direction): bool
     {
-        $value = $this->sortValue($key);
+        $terms = $this->sortTerms($key);
 
-        if ($value === null) {
+        if ($terms === null) {
             return false;
         }
 
         $order = $direction === 'desc' ? 'DESC' : 'ASC';
-        $sql = '('.$value->toSql().')';
+        [$blank, $blankBindings] = $terms[0];
+        $query->orderByRaw("{$blank} IS NOT NULL {$order}", $blankBindings);
 
-        $query->orderByRaw("{$sql} IS NOT NULL {$order}, {$sql} {$order}", [...$value->getBindings(), ...$value->getBindings()]);
+        foreach ($terms as [$sql, $bindings, $fixedOrder]) {
+            $termOrder = $fixedOrder ?? $order;
+            $query->orderByRaw("{$sql} {$termOrder}", $bindings);
+        }
 
         return true;
     }
 
-    private function sortValue(string $key): ?QueryBuilder
+    /**
+     * Whether the list sorts by $key, as Redmine's TimeEntryQuery gives it a
+     * :sortable statement: the issue's tracker, parent, status, category
+     * and target version, and the entry's own single-value custom fields.
+     * The issue's and the project's custom fields do not sort
+     * (QueryAssociationCustomFieldColumn sets sortable to false).
+     */
+    public function sortable(string $key): bool
+    {
+        return $this->sortTerms($key) !== null;
+    }
+
+    /**
+     * What $key orders by, Redmine's :sortable statement term by term: each
+     * an SQL expression with its bindings and the direction it keeps
+     * whatever the sort's (null: the sort's).
+     *
+     * @return ?list<array{0: string, 1: array<int, mixed>, 2: ?string}>
+     */
+    private function sortTerms(string $key): ?array
     {
         $visibleIssueIds = Issue::query()->select('issues.id')->visible($this->viewer)->toBase();
         $issue = fn () => DB::table('issues as sort_issue')
             ->whereColumn('sort_issue.id', 'time_entries.issue_id')
             ->whereIn('sort_issue.id', $visibleIssueIds);
+        $term = fn (QueryBuilder $value, ?string $fixedOrder = null): array => ['('.$value->toSql().')', $value->getBindings(), $fixedOrder];
 
-        if (preg_match('/^(cf|issue_cf|project_cf)_(\d+)$/', $key, $match) === 1) {
-            $field = $this->fields()->firstWhere('id', (int) $match[2]);
+        if (preg_match('/^cf_(\d+)$/', $key, $match) === 1) {
+            $field = $this->fields()->firstWhere('id', (int) $match[1]);
 
             if ($field === null || $field->multiple || $this->keyFor($field) !== $key) {
                 return null;
             }
 
             $visibleProjectIds = $this->visibility->visibleProjectIds($field, $this->projects);
-            $values = DB::table('custom_field_values as sort_cfv')
+
+            return [$term(DB::table('custom_field_values as sort_cfv')
                 ->where('sort_cfv.customized_type', $field->customized_type->value)
                 ->where('sort_cfv.custom_field_id', $field->id)
+                ->whereColumn('sort_cfv.customized_id', 'time_entries.id')
+                ->when($visibleProjectIds !== null, fn (QueryBuilder $q) => $q->whereIn('time_entries.project_id', $visibleProjectIds))
                 ->orderByDesc('sort_cfv.id')
                 ->limit(1)
-                ->select('sort_cfv.'.$field->format()->storageColumn());
-
-            match ($match[1]) {
-                'cf' => $values->whereColumn('sort_cfv.customized_id', 'time_entries.id')
-                    ->when($visibleProjectIds !== null, fn (QueryBuilder $q) => $q->whereIn('time_entries.project_id', $visibleProjectIds)),
-                'issue_cf' => $values->join('issues as sort_issue', 'sort_issue.id', '=', 'sort_cfv.customized_id')
-                    ->whereColumn('sort_issue.id', 'time_entries.issue_id')
-                    ->whereIn('sort_issue.id', $visibleIssueIds)
-                    ->when($visibleProjectIds !== null, fn (QueryBuilder $q) => $q->whereIn('sort_issue.project_id', $visibleProjectIds)),
-                default => $values->whereColumn('sort_cfv.customized_id', 'time_entries.project_id')
-                    ->when($visibleProjectIds !== null, fn (QueryBuilder $q) => $q->whereIn('time_entries.project_id', $visibleProjectIds)),
-            };
-
-            return $values;
+                ->select('sort_cfv.'.$field->format()->storageColumn()))];
         }
 
+        $version = fn () => $issue()->join('versions as sort_version', 'sort_version.id', '=', 'sort_issue.fixed_version_id');
+
         return match ($key) {
-            'issue_tracker' => $issue()->join('trackers as sort_tracker', 'sort_tracker.id', '=', 'sort_issue.tracker_id')->select('sort_tracker.position'),
-            'issue_status' => $issue()->join('issue_statuses as sort_status', 'sort_status.id', '=', 'sort_issue.status_id')->select('sort_status.position'),
-            'issue_category' => $issue()->join('issue_categories as sort_category', 'sort_category.id', '=', 'sort_issue.category_id')->select('sort_category.name'),
-            'issue_fixed_version' => $issue()->join('versions as sort_version', 'sort_version.id', '=', 'sort_issue.fixed_version_id')->select('sort_version.name'),
-            'issue_parent' => $issue()->whereIn('sort_issue.parent_id', $visibleIssueIds)->select('sort_issue.parent_id'),
+            'issue_tracker' => [$term($issue()->join('trackers as sort_tracker', 'sort_tracker.id', '=', 'sort_issue.tracker_id')->select('sort_tracker.position'))],
+            'issue_status' => [$term($issue()->join('issue_statuses as sort_status', 'sort_status.id', '=', 'sort_issue.status_id')->select('sort_status.position'))],
+            'issue_category' => [$term($issue()->join('issue_categories as sort_category', 'sort_category.id', '=', 'sort_issue.category_id')->select('sort_category.name'))],
+            // Version.fields_for_order_statement: dated versions first, by date, then by name.
+            'issue_fixed_version' => [
+                $term($version()->selectRaw('CASE WHEN sort_version.due_date IS NULL THEN 1 ELSE 0 END')),
+                $term($version()->select('sort_version.due_date')),
+                $term($version()->select('sort_version.name')),
+                $term($version()->select('sort_version.id')),
+            ],
+            'issue_parent' => $this->issueTreeTerms($issue()->select('sort_issue.id')),
             default => null,
         };
+    }
+
+    /**
+     * Redmine sorts the parent task column by the entry's issue's
+     * ["issues.root_id", "issues.lft ASC"]: the trees by their root in the
+     * sort's direction, each tree top-down whatever the direction.
+     *
+     * @return list<array{0: string, 1: array<int, mixed>, 2: ?string}>
+     */
+    private function issueTreeTerms(QueryBuilder $visibleIssueId): array
+    {
+        [$root, $path] = IssueComputedSortFields::treePosition($visibleIssueId, '('.$visibleIssueId->toSql().')');
+
+        return [[$root, $visibleIssueId->getBindings(), null], [$path, $visibleIssueId->getBindings(), 'ASC']];
     }
 
     private function keyFor(CustomField $field): string

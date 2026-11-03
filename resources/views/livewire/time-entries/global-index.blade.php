@@ -287,12 +287,16 @@ new #[Layout('components.layouts.app')] class extends Component
                     <tr>
                         @foreach ($columns as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
-                                <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                @if ($this->isSortableColumn($columnKey))
+                                    <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                        {{ $this->availableColumns[$columnKey] ?? $columnKey }}
+                                        @if ($sortKey === $columnKey)
+                                            <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                                        @endif
+                                    </button>
+                                @else
                                     {{ $this->availableColumns[$columnKey] ?? $columnKey }}
-                                    @if ($sortKey === $columnKey)
-                                        <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
-                                    @endif
-                                </button>
+                                @endif
                             </th>
                         @endforeach
                         <th class="px-4 py-2"></th>

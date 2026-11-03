@@ -11,6 +11,7 @@ use App\Support\Format\DateTimes;
 use App\Support\Format\Hours;
 use App\Support\Query\ColumnSort;
 use App\Support\Query\TimeEntryColumns;
+use App\Support\Query\TimeEntryFilterFieldRegistry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -30,6 +31,14 @@ use Livewire\Attributes\Computed;
  */
 trait ListsTimeEntries
 {
+    /**
+     * The entry's own columns Redmine's TimeEntryQuery gives no :sortable
+     * statement: their headings are not sort buttons.
+     *
+     * @var array<int, string>
+     */
+    public const array UNSORTABLE_COLUMNS = ['comments'];
+
     /** @var array<int, bool> issue id => whether the viewer may see it */
     private array $issueVisibility = [];
 
@@ -99,19 +108,25 @@ trait ListsTimeEntries
 
         $query = $this->engine->applyFilters($query, $this->builtFilters());
 
-        // The issue and custom field columns sort through TimeEntryColumns,
-        // which sees only what the viewer may see; the rest through the engine.
-        if ($this->sortKey !== null) {
-            $sortedByExtraColumn = TimeEntryColumns::handles($this->sortKey)
-                && array_key_exists($this->sortKey, $this->availableColumns)
-                && $this->extraColumns->applySort($query, $this->sortKey, $this->sortDirection);
+        // Redmine's TimeEntryQuery#results_scope: the group column first
+        // (group_by_sort_order), then the sort (spent_on newest first when
+        // none is chosen), then time_entries.id.
+        $criteria = $this->sortKey !== null ? [$this->sortKey, $this->sortDirection] : ['spent_on', 'desc'];
 
-            if (! $sortedByExtraColumn) {
-                $query = $this->engine->applySort($query, [[$this->sortKey, $this->sortDirection]]);
-            }
-        } else {
-            $query->orderByDesc('spent_on');
+        if ($this->groupBy !== null && $this->isSortableColumn($this->groupBy)) {
+            $groupDirection = match (true) {
+                $this->groupBy === $criteria[0] => $criteria[1],
+                in_array($this->groupBy, ColumnSort::TIME_ENTRY_DESCENDING_FIRST, true) => 'desc',
+                default => 'asc',
+            };
+            $query = $this->applyColumnSort($query, $this->groupBy, $groupDirection);
         }
+
+        if ($this->isSortableColumn($criteria[0])) {
+            $query = $this->applyColumnSort($query, $criteria[0], $criteria[1]);
+        }
+
+        $query->orderBy($query->qualifyColumn('id'));
 
         return $query;
     }
@@ -166,8 +181,44 @@ trait ListsTimeEntries
             ->all();
     }
 
+    /**
+     * Orders $query by one column: the issue and custom field columns
+     * through TimeEntryColumns, which sees only what the viewer may see;
+     * the rest through the engine.
+     *
+     * @param  Builder<TimeEntry>  $query
+     * @return Builder<TimeEntry>
+     */
+    private function applyColumnSort(Builder $query, string $key, string $direction): Builder
+    {
+        if (TimeEntryColumns::handles($key)) {
+            $this->extraColumns->applySort($query, $key, $direction);
+
+            return $query;
+        }
+
+        return $this->engine->applySort($query, [[$key, $direction]], TimeEntryFilterFieldRegistry::sortOnlyFields());
+    }
+
+    /**
+     * Whether the column has a :sortable statement in Redmine's
+     * TimeEntryQuery, so its heading sorts the list.
+     */
+    public function isSortableColumn(string $key): bool
+    {
+        if (TimeEntryColumns::handles($key)) {
+            return array_key_exists($key, $this->availableColumns) && $this->extraColumns->sortable($key);
+        }
+
+        return array_key_exists($key, $this->displayColumnLabels()) && ! in_array($key, self::UNSORTABLE_COLUMNS, true);
+    }
+
     public function sortBy(string $key): void
     {
+        if (! $this->isSortableColumn($key)) {
+            return;
+        }
+
         $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::TIME_ENTRY_DESCENDING_FIRST);
         $this->sortKey = $key;
 

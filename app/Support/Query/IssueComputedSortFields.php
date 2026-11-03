@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Support\Authorization\AuthorizationService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 
 /**
@@ -88,13 +89,28 @@ final class IssueComputedSortFields
      * Redmine's ["issues.root_id", "issues.lft ASC"]: the trees by their
      * root in the chosen direction, each one in tree order (a parent before
      * its children, siblings by number — Redmine's lft follows the order
-     * they were added in). The tree order is a path of zero-padded ids from
-     * the root, so it compares as text.
+     * they were added in).
      *
      * @param  Builder<*>  $query
      * @return Builder<*>
      */
     private function parentSort(Builder $query, string $direction): Builder
+    {
+        [$root, $path] = self::treePosition($query, $query->qualifyColumn('id'));
+
+        return $query->orderByRaw("{$root} {$direction}")->orderByRaw("{$path} asc");
+    }
+
+    /**
+     * The root's id and the tree order of the issue $issueId names (an SQL
+     * expression), as two subqueries standing in for Redmine's root_id and
+     * lft. The tree order is a path of zero-padded ids from the root, so it
+     * compares as text.
+     *
+     * @param  Builder<*>|QueryBuilder  $query
+     * @return array{0: string, 1: string}
+     */
+    public static function treePosition(Builder|QueryBuilder $query, string $issueId): array
     {
         $padded = fn (string $id): string => 'LPAD('.SqlDialect::castAsText($query, $id).", 20, '0')";
         // MySQL types a recursive CTE's column after its anchor row, so the
@@ -104,11 +120,11 @@ final class IssueComputedSortFields
             ."SELECT id, id, {$anchorPath} FROM issues WHERE parent_id IS NULL"
             ." UNION ALL SELECT sort_child.id, sort_paths.root_id, CONCAT(sort_paths.path, {$padded('sort_child.id')})"
             .' FROM issues sort_child INNER JOIN sort_paths ON sort_child.parent_id = sort_paths.id)';
-        $key = $query->qualifyColumn('id');
 
-        return $query
-            ->orderByRaw("({$paths} SELECT sort_paths.root_id FROM sort_paths WHERE sort_paths.id = {$key}) {$direction}")
-            ->orderByRaw("({$paths} SELECT sort_paths.path FROM sort_paths WHERE sort_paths.id = {$key}) asc");
+        return [
+            "({$paths} SELECT sort_paths.root_id FROM sort_paths WHERE sort_paths.id = {$issueId})",
+            "({$paths} SELECT sort_paths.path FROM sort_paths WHERE sort_paths.id = {$issueId})",
+        ];
     }
 
     /**
