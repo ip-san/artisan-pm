@@ -26,6 +26,9 @@ use App\Services\WorkflowService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
 use App\Support\Query\ColumnSort;
+use App\Enums\FilterFieldType;
+use App\Support\Query\FilterableField;
+use App\Support\Query\NativeColumnFilter;
 use App\Support\Query\IssueFilterFieldRegistry;
 use App\Support\Query\ListQueryString;
 use App\Support\Export\ExportLimit;
@@ -396,7 +399,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $sortCriteria = $this->sortCriteria();
 
         if ($sortCriteria !== []) {
-            $query = $this->engine->applySort($query, $sortCriteria, $this->sortOnlyCustomFields());
+            $query = $this->engine->applySort($query, $sortCriteria, $this->sortOnlyFields());
         } else {
             $query->orderByDesc('id');
         }
@@ -421,16 +424,17 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * Custom fields of this project that can be sorted by even though they
-     * are not offered as filters: column headers of any shown custom field
-     * sort, like Redmine's.
+     * Columns that sort though they are not offered as filters: the issue
+     * number (Redmine's "#" column) and every custom field of this
+     * project, as Redmine's column headers do.
      *
-     * @return Collection<string, CustomFieldFilter>
+     * @return Collection<string, FilterableField>
      */
-    private function sortOnlyCustomFields(): Collection
+    private function sortOnlyFields(): Collection
     {
         return $this->projectIssueCustomFields
-            ->mapWithKeys(fn (CustomField $field) => ["cf_{$field->id}" => new CustomFieldFilter($field, $this->customFieldVisibleProjectIds[$field->id] ?? null)]);
+            ->mapWithKeys(fn (CustomField $field): array => ["cf_{$field->id}" => new CustomFieldFilter($field, $this->customFieldVisibleProjectIds[$field->id] ?? null)])
+            ->put('id', new NativeColumnFilter('id', '#', 'issues.id', FilterFieldType::Integer, []));
     }
 
     /**
@@ -2695,7 +2699,14 @@ new #[Layout('components.layouts.app')] class extends Component
                         @if ($this->canBulkEdit)
                             <th class="px-4 py-2"></th>
                         @endif
-                        <th class="px-4 py-2">#</th>
+                        <th class="px-4 py-2">
+                            <button wire:click="sortBy('id')" class="flex items-center gap-1 hover:text-neutral-900">
+                                #
+                                @if ($sortKey === 'id')
+                                    <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                                @endif
+                            </button>
+                        </th>
                         @foreach (array_diff($this->shownColumns, self::BLOCK_COLUMNS) as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
                                 @if (in_array($columnKey, self::COMPUTED_HOUR_COLUMNS, true))

@@ -143,3 +143,19 @@ test('clicking another column heading keeps the earlier sort as the next key', f
         ->assertSet('sortKey2', 'subject')
         ->assertSet('sortDirection2', 'asc');
 });
+
+test('the # column sorts by issue number, highest first on the first click', function () {
+    $project = Project::factory()->create();
+    $viewer = extraViewer($project);
+    $first = extraIssue($project, ['subject' => 'First']);
+    $second = extraIssue($project, ['subject' => 'Second']);
+
+    $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])
+        ->set('statusFilter', 'all')
+        ->call('sortBy', 'subject')
+        ->call('sortBy', 'id');
+    expect($list->get('issues')->getCollection()->pluck('id')->all())->toBe([$second->id, $first->id]);
+
+    $list->call('sortBy', 'id');
+    expect($list->get('issues')->getCollection()->pluck('id')->all())->toBe([$first->id, $second->id]);
+});
