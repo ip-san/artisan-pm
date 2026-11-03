@@ -125,7 +125,9 @@ final class IssueResource extends JsonResource
      * view_private_notes on the project, or who wrote it themselves —
      * matches Redmine's Issue#visible_journals_with_index, and the exact
      * same filter issues/show.blade.php's own visibleJournals() computed
-     * property already applies on the web UI.
+     * property already applies on the web UI. As in Redmine, an entry left
+     * with neither notes nor a visible detail is dropped, and the order
+     * follows the caller's comments_sorting preference.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -140,6 +142,11 @@ final class IssueResource extends JsonResource
             );
         }
 
+        // Redmine's comments_sorting: the reader's choice of oldest or newest first.
+        if ($user?->preference('comments_sorting') === 'desc') {
+            $journals = $journals->reverse();
+        }
+
         return $journals->values()->map(fn (Journal $journal) => [
             'id' => $journal->id,
             'user' => ['id' => $journal->user_id, 'name' => $journal->user->displayName()],
@@ -151,7 +158,12 @@ final class IssueResource extends JsonResource
                 ? ['id' => $journal->updated_by_id, 'name' => $journal->updatedBy->displayName()]
                 : null,
             'details' => $this->visibleJournalDetails($journal, $issue, $request),
-        ])->all();
+        ])
+            // An entry with no notes and nothing the caller may see changed
+            // is left out altogether.
+            ->reject(fn (array $journal) => blank($journal['notes']) && $journal['details'] === [])
+            ->values()
+            ->all();
     }
 
     /**
@@ -266,16 +278,31 @@ final class IssueResource extends JsonResource
 
     /**
      * The statuses the caller may move this issue to, plus its current one
-     * — Redmine's `new_statuses_allowed_to`, the same list the edit form
-     * offers.
+     * — Redmine's `new_statuses_allowed_to`: nothing at all when the
+     * workflow allows no transition (the current status is only added to
+     * a non-empty list).
      *
      * @return array<int, array<string, mixed>>
      */
     private function allowedStatuses(Issue $issue, Request $request): array
     {
-        return app(WorkflowService::class)->allowedTransitions($issue, $request->user())
+        $user = $request->user();
+        $statuses = $user === null ? collect() : app(WorkflowService::class)->allowedTransitions($issue, $user);
+
+        if ($statuses->isEmpty()) {
+            return [];
+        }
+
+        $closable = $issue->isClosable();
+        $reopenable = $issue->isReopenable();
+
+        return $statuses
             ->push($issue->status)
             ->unique('id')
+            // Redmine filters the current status too: a closed issue that
+            // cannot be closed (open subtasks, blocked) or an open one that
+            // cannot be reopened (closed parent) does not keep it.
+            ->filter(fn (IssueStatus $status) => ($closable || ! $status->is_closed) && ($reopenable || $status->is_closed))
             ->sortBy('position')
             ->map(fn (IssueStatus $status) => ['id' => $status->id, 'name' => $status->name, 'is_closed' => $status->is_closed])
             ->values()
@@ -292,9 +319,16 @@ final class IssueResource extends JsonResource
      */
     private function changesets(Issue $issue, Request $request): array
     {
-        return $issue->changesets
+        $changesets = $issue->changesets
             ->filter(fn (Changeset $changeset) => $request->user()?->can('view', $changeset->repository))
-            ->sortBy('committed_on')
+            ->sortBy([['committed_on', 'asc'], ['id', 'asc']]);
+
+        // Newest first for a caller who reads comments in reverse order, as Redmine does.
+        if ($request->user()?->preference('comments_sorting') === 'desc') {
+            $changesets = $changesets->reverse();
+        }
+
+        return $changesets
             ->map(fn (Changeset $changeset) => [
                 'revision' => $changeset->revision,
                 // Redmine's changeset.user: the committer resolved to a user
