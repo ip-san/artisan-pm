@@ -25,6 +25,7 @@ use App\Services\IssueService;
 use App\Services\WorkflowService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Query\ColumnSort;
 use App\Support\Query\IssueFilterFieldRegistry;
 use App\Support\Query\ListQueryString;
 use App\Support\Export\ExportLimit;
@@ -883,12 +884,11 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function sortBy(string $key): void
     {
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
+        $criteria = ColumnSort::criteriaAfterClick($this->sortCriteria(), $key, ColumnSort::ISSUE_DESCENDING_FIRST);
+
+        [$this->sortKey, $this->sortDirection] = $criteria[0];
+        [$this->sortKey2, $this->sortDirection2] = $criteria[1] ?? [null, 'asc'];
+        [$this->sortKey3, $this->sortDirection3] = $criteria[2] ?? [null, 'asc'];
 
         $this->resetPage();
     }

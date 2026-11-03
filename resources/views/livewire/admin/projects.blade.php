@@ -12,6 +12,7 @@ use App\Models\Query as SavedQuery;
 use App\Models\Setting;
 use App\Support\Activity\ProjectLastActivity;
 use App\Support\Auth\RequiresPasswordConfirmation;
+use App\Support\Query\ColumnSort;
 use App\Support\Query\ProjectFilterFieldRegistry;
 use App\Support\Query\QueryFilterEngine;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -166,12 +167,8 @@ new #[Layout('components.layouts.app')] class extends Component
             return;
         }
 
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
+        $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::PROJECT_DESCENDING_FIRST);
+        $this->sortKey = $key;
 
         $this->resetPage();
     }

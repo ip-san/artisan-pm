@@ -13,6 +13,7 @@ use App\Support\Activity\ProjectLastActivity;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
 use App\Support\Markdown\WikiMarkdownRenderer;
+use App\Support\Query\ColumnSort;
 use App\Support\Query\DefaultProjectQuery;
 use App\Support\Query\ProjectFilterFieldRegistry;
 use App\Support\Query\QueryFilterEngine;
@@ -331,12 +332,8 @@ new #[Layout('components.layouts.app')] class extends Component
             return;
         }
 
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
+        $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::PROJECT_DESCENDING_FIRST);
+        $this->sortKey = $key;
 
         $this->resetPage();
     }

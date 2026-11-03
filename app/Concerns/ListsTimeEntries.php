@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\TimeEntry;
 use App\Support\Format\DateTimes;
 use App\Support\Format\Hours;
+use App\Support\Query\ColumnSort;
 use App\Support\Query\TimeEntryColumns;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -167,12 +168,8 @@ trait ListsTimeEntries
 
     public function sortBy(string $key): void
     {
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
+        $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::TIME_ENTRY_DESCENDING_FIRST);
+        $this->sortKey = $key;
     }
 
     /**

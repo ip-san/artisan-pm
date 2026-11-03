@@ -106,11 +106,12 @@ test('updated and closed dates can be sorted and filtered', function () {
     $older->forceFill(['updated_at' => '2026-01-02 00:00:00'])->saveQuietly();
     $newer->forceFill(['updated_at' => '2026-06-02 00:00:00'])->saveQuietly();
 
+    // A date column sorts newest first on the first click, as Redmine's default_order.
     $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->set('statusFilter', 'all')->call('sortBy', 'updated_at');
-    expect($list->get('issues')->getCollection()->pluck('subject')->all())->toBe(['Older', 'Newer']);
+    expect($list->get('issues')->getCollection()->pluck('subject')->all())->toBe(['Newer', 'Older']);
 
     $list->call('sortBy', 'updated_at');
-    expect($list->get('issues')->getCollection()->pluck('subject')->all())->toBe(['Newer', 'Older']);
+    expect($list->get('issues')->getCollection()->pluck('subject')->all())->toBe(['Older', 'Newer']);
 
     $list->call('sortBy', 'closed_on')->assertOk();
     expect(IssueFilterFieldRegistry::forProject($project)->keys()->all())->toContain('updated_at', 'closed_on');
@@ -128,4 +129,17 @@ test('the CSV export carries the new columns and the private note never leaks', 
 
     $issueRow = $list->get('issues')->getCollection()->first();
     expect($list->instance()->columnValue($issueRow, 'last_notes'))->toBe('Public note');
+});
+
+test('clicking another column heading keeps the earlier sort as the next key', function () {
+    $project = Project::factory()->create();
+    $viewer = extraViewer($project);
+
+    Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])
+        ->call('sortBy', 'subject')
+        ->call('sortBy', 'priority_id')
+        ->assertSet('sortKey', 'priority_id')
+        ->assertSet('sortDirection', 'desc')
+        ->assertSet('sortKey2', 'subject')
+        ->assertSet('sortDirection2', 'asc');
 });
