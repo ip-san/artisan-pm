@@ -11,6 +11,7 @@ use App\Models\Query as SavedQuery;
 use App\Models\User;
 use App\Services\AccountDeletionService;
 use App\Support\Export\CsvWriter;
+use App\Support\Query\ColumnSort;
 use App\Support\Query\QueryFilterEngine;
 use App\Support\Query\UserFilterFieldRegistry;
 use App\Support\Query\CustomFieldFilter;
@@ -191,12 +192,10 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function sortBy(string $key): void
     {
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
+        $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, []);
+        $this->sortKey = $key;
+
+        $this->resetPage();
     }
 
     /**

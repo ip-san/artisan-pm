@@ -170,6 +170,8 @@ trait ListsTimeEntries
     {
         $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::TIME_ENTRY_DESCENDING_FIRST);
         $this->sortKey = $key;
+
+        $this->resetPage();
     }
 
     /**
