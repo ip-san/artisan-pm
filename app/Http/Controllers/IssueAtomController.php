@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Support\Activity\ActivityEntry;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Query\IssueFilterFieldRegistry;
+use App\Support\Query\IssueSortOnlyFields;
 use App\Support\Query\ListQueryString;
 use App\Support\Query\QueryFilterEngine;
 use Illuminate\Http\Request;
@@ -23,7 +24,8 @@ use LogicException;
  * visibility scope (Issue::scopeVisibleTo()) the HTML issue list applies,
  * and reads the list's own URL state — statusFilter (open by default, like
  * the list), the activeFilterKeys/filterOperators/filterValues filters and
- * up to three sort levels — through ListQueryString, so the Atom link on
+ * up to three sort levels, over the list's sort-only columns too
+ * (IssueSortOnlyFields) — through ListQueryString, so the Atom link on
  * the list reproduces the current view. As in Redmine, the filters and
  * sort decide which issues make the feed cap (feeds_limit) and the
  * entries are then shown newest-updated first.
@@ -64,7 +66,9 @@ final class IssueAtomController extends Controller
         }
 
         $query = $engine->applyFilters($query, $state['filters']);
-        $query = $state['sort'] !== [] ? $engine->applySort($query, $state['sort']) : $query->latest('updated_at');
+        $query = $state['sort'] !== []
+            ? $engine->applySort($query, $state['sort'], IssueSortOnlyFields::for($project, $scopeProjects, auth()->user()))
+            : $query->latest('updated_at');
 
         $entries = $query
             ->limit(ActivityFeedController::limit())

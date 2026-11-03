@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\CustomFieldFormat;
+use App\Enums\EnumerationType;
+use App\Models\CustomField;
 use App\Models\Enumeration;
 use App\Models\Issue;
 use App\Models\IssueStatus;
@@ -11,6 +14,7 @@ use App\Models\TimeEntry;
 use App\Models\Tracker;
 use App\Models\User;
 use App\Models\UserDashboardBlock;
+use App\Support\Authorization\AuthorizationService;
 use App\Support\Dashboard\SavedIssueQueryBlock;
 use Livewire\Livewire;
 
@@ -82,6 +86,42 @@ test('a query block shows the chosen columns and sorts as set', function () {
     expect($rows->pluck('title')->all()[0])->toContain("#{$high->id}")
         ->and($rows->first()->meta)->toBe("{$project->name} / 2026/01/01")
         ->and($rows->last()->title)->toContain("#{$low->id}");
+});
+
+test('a query block without its own sort follows the saved query\'s sort, as the issue list does', function () {
+    [$user, $project, $query] = blockSettingsQuery();
+    $points = CustomField::factory()->create(['field_format' => CustomFieldFormat::Int->value, 'is_filter' => false]);
+    $defaults = [
+        'tracker_id' => Tracker::factory()->create()->id,
+        'status_id' => IssueStatus::factory()->create()->id,
+        'priority_id' => Enumeration::factory()->create()->id,
+    ];
+    $low = Issue::factory()->for($project)->create($defaults);
+    $high = Issue::factory()->for($project)->create($defaults);
+    $middle = Issue::factory()->for($project)->create($defaults);
+    $low->setCustomFieldValues([$points->id => '1'], collect([$points]));
+    $high->setCustomFieldValues([$points->id => '9'], collect([$points]));
+    $middle->setCustomFieldValues([$points->id => '5'], collect([$points]));
+    TimeEntry::factory()->create([
+        'project_id' => $project->id, 'issue_id' => $low->id, 'user_id' => $user->id, 'hours' => 4,
+        'activity_id' => Enumeration::factory()->create(['type' => EnumerationType::TimeEntryActivity->value])->id,
+    ]);
+    $this->actingAs($user);
+    $rowIds = fn (): array => app(SavedIssueQueryBlock::class)->rows($query->fresh(), $user)->map(fn ($row) => $row->issue->id)->all();
+
+    $query->update(['sort_criteria' => [["cf_{$points->id}", 'desc']]]);
+    expect($rowIds())->toBe([$high->id, $middle->id, $low->id]);
+
+    $query->update(['sort_criteria' => [['id', 'asc']]]);
+    expect($rowIds())->toBe([$low->id, $high->id, $middle->id]);
+
+    // Without view_time_entries the spent time column, and its sort, are not offered.
+    $query->update(['sort_criteria' => [['spent_hours', 'desc'], ['id', 'desc']]]);
+    expect($rowIds())->toBe([$middle->id, $high->id, $low->id]);
+
+    Member::query()->where('user_id', $user->id)->sole()->roles()->attach(Role::factory()->create(['permissions' => ['view_time_entries']]));
+    app(AuthorizationService::class)->flushCache();
+    expect($rowIds())->toBe([$low->id, $middle->id, $high->id]);
 });
 
 test('a block without settings keeps showing the status', function () {

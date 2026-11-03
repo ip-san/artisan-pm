@@ -27,19 +27,15 @@ use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
 use App\Support\Issues\VisibleJournals;
 use App\Support\Query\ColumnSort;
-use App\Enums\FilterFieldType;
 use App\Support\Query\FilterableField;
-use App\Support\Query\NativeColumnFilter;
-use App\Support\Query\IssueComputedSortFields;
 use App\Support\Query\IssueFilterFieldRegistry;
+use App\Support\Query\IssueSortOnlyFields;
 use App\Support\Query\ListQueryString;
 use App\Support\Export\ExportLimit;
 use App\Support\Issues\AssigneeChoice;
 use App\Support\Issues\ContextMenuCustomFields;
 use App\Support\Issues\CopyOptions;
 use App\Support\Issues\SubprojectScope;
-use App\Support\Query\CustomFieldFilter;
-use App\Support\Query\CustomFieldVisibility;
 use App\Support\Query\DefaultIssueQuery;
 use App\Support\Query\ListDefaults;
 use App\Support\Query\QueryFilterEngine;
@@ -342,7 +338,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function timeEntryProjects(): Collection
     {
-        return $this->scopeProjects->filter(fn (Project $project) => Gate::allows('viewAny', [TimeEntry::class, $project]))->values();
+        return IssueSortOnlyFields::timeEntryProjects($this->scopeProjects, auth()->user());
     }
 
     #[Computed]
@@ -435,11 +431,7 @@ new #[Layout('components.layouts.app')] class extends Component
      */
     private function sortOnlyFields(): Collection
     {
-        return $this->projectIssueCustomFields
-            ->toBase()
-            ->mapWithKeys(fn (CustomField $field): array => ["cf_{$field->id}" => new CustomFieldFilter($field, $this->customFieldVisibleProjectIds[$field->id] ?? null)])
-            ->put('id', new NativeColumnFilter('id', '#', 'issues.id', FilterFieldType::Integer, []))
-            ->merge((new IssueComputedSortFields($this->scopeProjects, auth()->user(), app(AuthorizationService::class), $this->canViewTimeEntries))->fields());
+        return IssueSortOnlyFields::fields($this->projectIssueCustomFields, $this->customFieldVisibleProjectIds, $this->scopeProjects, auth()->user(), $this->canViewTimeEntries);
     }
 
     /**
@@ -1105,17 +1097,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function projectIssueCustomFields(): Collection
     {
-        return CustomFieldVisibility::for(auth()->user())->visibleInAny(
-            CustomField::query()
-                ->where('customized_type', \App\Enums\CustomizableType::Issue)
-                ->with(['projects', 'roles'])
-                ->orderBy('position')
-                ->get()
-                ->filter(fn (CustomField $field) => $this->project === null
-                    ? $this->scopeProjects->contains(fn (Project $project) => $field->appliesToProject($project))
-                    : $field->appliesToProject($this->project)),
-            $this->scopeProjects,
-        );
+        return IssueSortOnlyFields::customFields($this->project, $this->scopeProjects, auth()->user());
     }
 
     /**
@@ -1130,11 +1112,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function customFieldVisibleProjectIds(): array
     {
-        $visibility = CustomFieldVisibility::for(auth()->user());
-
-        return $this->projectIssueCustomFields
-            ->mapWithKeys(fn (CustomField $field) => [$field->id => $visibility->visibleProjectIds($field, $this->scopeProjects)])
-            ->all();
+        return IssueSortOnlyFields::customFieldVisibleProjectIds($this->projectIssueCustomFields, $this->scopeProjects, auth()->user());
     }
 
     private function customFieldVisibleOn(int $fieldId, Issue $issue): bool

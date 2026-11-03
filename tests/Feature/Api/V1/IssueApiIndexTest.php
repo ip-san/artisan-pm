@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\CustomFieldFormat;
+use App\Enums\EnumerationType;
+use App\Models\CustomField;
 use App\Models\Enumeration;
 use App\Models\Issue;
 use App\Models\IssueStatus;
@@ -7,8 +10,11 @@ use App\Models\Member;
 use App\Models\Project;
 use App\Models\Query;
 use App\Models\Role;
+use App\Models\TimeEntry;
 use App\Models\Tracker;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
 
 function indexApiMember(Project $project, string $visibility = 'all', array $permissions = ['view_issues']): User
@@ -196,7 +202,7 @@ test('sort takes up to three comma-separated columns, including associations and
     $user = indexApiMember($project);
     $tracker = Tracker::factory()->create();
     $project->trackers()->attach($tracker);
-    $points = \App\Models\CustomField::factory()->create(['field_format' => \App\Enums\CustomFieldFormat::Int->value, 'is_filter' => true]);
+    $points = CustomField::factory()->create(['field_format' => CustomFieldFormat::Int->value, 'is_filter' => true]);
     $points->trackers()->attach($tracker);
     $a = indexApiIssue($project, ['tracker_id' => $tracker->id, 'subject' => 'Alpha', 'done_ratio' => 50]);
     $b = indexApiIssue($project, ['tracker_id' => $tracker->id, 'subject' => 'Beta', 'done_ratio' => 50]);
@@ -215,12 +221,55 @@ test('sort takes up to three comma-separated columns, including associations and
         ->and(indexIds($this->getJson('/api/v1/issues?sort=project,subject:desc')))->toBe([$c->id, $b->id, $a->id]);
 });
 
+test('sort and a saved query\'s sort take every column the web list sorts: custom fields that are no filter and the computed columns', function () {
+    $project = Project::factory()->create();
+    $user = indexApiMember($project, permissions: ['view_issues', 'view_time_entries']);
+    $points = CustomField::factory()->create(['field_format' => CustomFieldFormat::Int->value, 'is_filter' => false]);
+    $a = indexApiIssue($project, ['subject' => 'Alpha', 'estimated_hours' => 2, 'done_ratio' => 0]);
+    $b = indexApiIssue($project, ['subject' => 'Beta', 'estimated_hours' => 10, 'done_ratio' => 50]);
+    $c = indexApiIssue($project, ['subject' => 'Gamma', 'estimated_hours' => 4, 'done_ratio' => 0]);
+    $a->setCustomFieldValues([$points->id => '5'], collect([$points]));
+    $b->setCustomFieldValues([$points->id => '1'], collect([$points]));
+    $c->setCustomFieldValues([$points->id => '3'], collect([$points]));
+    $activity = Enumeration::factory()->create(['type' => EnumerationType::TimeEntryActivity->value]);
+    TimeEntry::factory()->create(['project_id' => $project->id, 'issue_id' => $c->id, 'user_id' => $user->id, 'activity_id' => $activity->id, 'hours' => 7]);
+    TimeEntry::factory()->create(['project_id' => $project->id, 'issue_id' => $a->id, 'user_id' => $user->id, 'activity_id' => $activity->id, 'hours' => 3]);
+    $query = Query::create([
+        'name' => 'By points', 'type' => 'issue', 'user_id' => $user->id, 'project_id' => $project->id,
+        'visibility' => 'private', 'filters' => [], 'column_names' => ['subject'], 'sort_criteria' => [["cf_{$points->id}", 'desc']],
+    ]);
+
+    Passport::actingAs($user);
+    $base = "/api/v1/projects/{$project->id}/issues";
+
+    expect(indexIds($this->getJson("{$base}?sort=cf_{$points->id}")))->toBe([$b->id, $c->id, $a->id])
+        ->and(indexIds($this->getJson("/api/v1/issues?sort=cf_{$points->id}:desc")))->toBe([$a->id, $c->id, $b->id])
+        ->and(indexIds($this->getJson("{$base}?sort=spent_hours:desc")))->toBe([$c->id, $a->id, $b->id])
+        ->and(indexIds($this->getJson("{$base}?sort=estimated_remaining_hours")))->toBe([$a->id, $c->id, $b->id])
+        ->and(indexIds($this->getJson("{$base}?query_id={$query->id}")))->toBe([$a->id, $c->id, $b->id]);
+});
+
+test('sort by the spent time is ignored for a caller who may not view time entries', function () {
+    $project = Project::factory()->create();
+    $user = indexApiMember($project);
+    $older = indexApiIssue($project);
+    $newer = indexApiIssue($project);
+    TimeEntry::factory()->create([
+        'project_id' => $project->id, 'issue_id' => $older->id, 'user_id' => $user->id, 'hours' => 7,
+        'activity_id' => Enumeration::factory()->create(['type' => EnumerationType::TimeEntryActivity->value])->id,
+    ]);
+
+    Passport::actingAs($user);
+
+    expect(indexIds($this->getJson("/api/v1/projects/{$project->id}/issues?sort=spent_hours:desc")))->toBe([$newer->id, $older->id]);
+});
+
 test('sort by a custom field the caller may not see is ignored', function () {
     $project = Project::factory()->create();
     $user = indexApiMember($project);
     $tracker = Tracker::factory()->create();
     $project->trackers()->attach($tracker);
-    $secret = \App\Models\CustomField::factory()->create(['field_format' => \App\Enums\CustomFieldFormat::Int->value, 'is_filter' => true]);
+    $secret = CustomField::factory()->create(['field_format' => CustomFieldFormat::Int->value, 'is_filter' => true]);
     $secret->trackers()->attach($tracker);
     $secret->roles()->attach(Role::factory()->create());
     $low = indexApiIssue($project, ['tracker_id' => $tracker->id]);
@@ -235,12 +284,12 @@ test('sort by a custom field the caller may not see is ignored', function () {
 });
 
 test('the index includes attachments and relations on request, and nothing show-only', function () {
-    \Illuminate\Support\Facades\Storage::fake('local');
+    Storage::fake('local');
 
     $project = Project::factory()->create();
     $user = indexApiMember($project);
     $issue = indexApiIssue($project);
-    $issue->addMedia(\Illuminate\Http\UploadedFile::fake()->create('notes.txt', 10))->toMediaCollection('attachments');
+    $issue->addMedia(UploadedFile::fake()->create('notes.txt', 10))->toMediaCollection('attachments');
 
     Passport::actingAs($user);
 

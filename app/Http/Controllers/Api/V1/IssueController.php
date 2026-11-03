@@ -28,7 +28,9 @@ use App\Support\Authorization\AuthorizationService;
 use App\Support\Issues\IssueFieldRules;
 use App\Support\Issues\StartDateDefault;
 use App\Support\Issues\SubprojectScope;
+use App\Support\Query\FilterableField;
 use App\Support\Query\IssueFilterFieldRegistry;
+use App\Support\Query\IssueSortOnlyFields;
 use App\Support\Query\QueryFilterEngine;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,6 +40,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -84,7 +87,8 @@ final class IssueController extends Controller
 
     /**
      * Redmine's sort names of the columns sorted like the web list (the
-     * filter engine's field), by engine key.
+     * filter engine's field or the list's sort-only column,
+     * IssueSortOnlyFields), by engine key.
      *
      * @var array<string, string>
      */
@@ -98,6 +102,11 @@ final class IssueController extends Controller
         'category' => 'category_id',
         'fixed_version' => 'fixed_version_id',
         'parent' => 'parent_id',
+        'estimated_remaining_hours' => 'estimated_remaining_hours',
+        'total_estimated_hours' => 'total_estimated_hours',
+        'spent_hours' => 'spent_hours',
+        'total_spent_hours' => 'total_spent_hours',
+        'last_updated_by' => 'last_updated_by',
     ];
 
     /**
@@ -126,6 +135,7 @@ final class IssueController extends Controller
             return [
                 Issue::query()->visibleToAcrossProjects($request->user(), $projects),
                 new QueryFilterEngine(IssueFilterFieldRegistry::forProject($project, $request->user(), $projects)),
+                fn (): Collection => IssueSortOnlyFields::for($project, $projects, $request->user()),
             ];
         });
     }
@@ -145,7 +155,11 @@ final class IssueController extends Controller
 
         $engine = new QueryFilterEngine(IssueFilterFieldRegistry::forProjects($projects, $user));
 
-        return $this->listIssues($request, fn (array $filters): array => [Issue::query()->visibleToAcrossProjects($user, $projects), $engine]);
+        return $this->listIssues($request, fn (array $filters): array => [
+            Issue::query()->visibleToAcrossProjects($user, $projects),
+            $engine,
+            fn (): Collection => IssueSortOnlyFields::for(null, $projects, $user),
+        ]);
     }
 
     /**
@@ -159,20 +173,20 @@ final class IssueController extends Controller
      *   query_id gives the filters), project_id (global index only
      *   matters there), tracker_id, priority_id, category_id,
      *   fixed_version_id, parent_id, author_id and assigned_to_id (`me`
-     *   means the caller), and sort=column[:desc] over id, subject,
-     *   created_on and updated_on.
+     *   means the caller), and sort=column[:desc] over the web list's
+     *   sortable columns (applyRequestedSort()).
      * - Every filter of the web list, in Redmine's f[]/op[]/v[] form or its
      *   short `field=[operator]value` form (RedmineIssueListParams), or a
      *   saved issue query the caller may see (query_id).
      * - Redmine's limit (default 25, at most 100) and offset, or page;
      *   total_count/offset/limit are returned next to the usual meta.
      *
-     * @param  Closure(array<string, mixed>): array{0: Builder<Issue>, 1: QueryFilterEngine}  $listFor  the issues the caller may see and the filter engine, for the given filters
+     * @param  Closure(array<string, mixed>): array{0: Builder<Issue>, 1: QueryFilterEngine, 2: Closure(): Collection<string, FilterableField>}  $listFor  the issues the caller may see, the filter engine and the list's sort-only columns (IssueSortOnlyFields), for the given filters
      */
     private function listIssues(Request $request, Closure $listFor): AnonymousResourceCollection
     {
         $input = $request->query();
-        [$query, $engine] = $listFor([]);
+        [$query, $engine, $sortOnlyFields] = $listFor([]);
         $consumed = $this->applyIndexFilters($request, $query);
         $savedQuery = $this->savedQuery($request);
 
@@ -183,7 +197,7 @@ final class IssueController extends Controller
         // A subproject_id filter widens the projects covered; the filters
         // are then read again against that list's own fields.
         if (SubprojectScope::takesInSubprojects($filters) !== SubprojectScope::takesInSubprojects([])) {
-            [$query, $engine] = $listFor($filters);
+            [$query, $engine, $sortOnlyFields] = $listFor($filters);
             $this->applyIndexFilters($request, $query);
             $filters = $savedQuery !== null
                 ? $savedQuery->filters
@@ -191,7 +205,7 @@ final class IssueController extends Controller
         }
 
         $engine->applyFilters($query, $filters);
-        $this->applySort($request, $query, $engine, $savedQuery);
+        $this->applySort($request, $query, $engine, $sortOnlyFields, $savedQuery);
 
         // One query each for the child count and logged hours, instead of
         // one per issue when the resource asks isLeaf()/spentHours().
@@ -296,23 +310,29 @@ final class IssueController extends Controller
     }
 
     /**
-     * sort=column[:desc] over id, subject, created_on and updated_on; else
-     * the saved query's own sort; else newest first.
+     * sort=column[:desc] (applyRequestedSort()); else the saved query's own
+     * sort; else newest first. Both sort over the web list's sort-only
+     * columns too, as Redmine runs the same query everywhere.
      *
      * @param  Builder<Issue>  $query
+     * @param  Closure(): Collection<string, FilterableField>  $sortOnlyFields
      */
-    private function applySort(Request $request, Builder $query, QueryFilterEngine $engine, ?SavedQuery $savedQuery): void
+    private function applySort(Request $request, Builder $query, QueryFilterEngine $engine, Closure $sortOnlyFields, ?SavedQuery $savedQuery): void
     {
         $sort = $request->query('sort');
+        $resolvedSortOnlyFields = null;
+        $sortOnlyFields = function () use (&$resolvedSortOnlyFields, $sortOnlyFields): Collection {
+            return $resolvedSortOnlyFields ??= $sortOnlyFields();
+        };
 
-        if (is_string($sort) && $this->applyRequestedSort($sort, $query, $engine)) {
+        if (is_string($sort) && $this->applyRequestedSort($sort, $query, $engine, $sortOnlyFields)) {
             $query->orderByDesc('issues.id');
 
             return;
         }
 
         if ($savedQuery !== null && is_array($savedQuery->sort_criteria) && $savedQuery->sort_criteria !== []) {
-            $engine->applySort($query, $savedQuery->sort_criteria);
+            $engine->applySort($query, $savedQuery->sort_criteria, $sortOnlyFields());
         }
 
         $query->orderByDesc('id');
@@ -321,13 +341,14 @@ final class IssueController extends Controller
     /**
      * Redmine's `sort` parameter (SortCriteria): up to three comma-separated
      * `column[:desc]` terms over the list's sortable columns — the issue's
-     * own columns, its associations (sorted like the web list) and custom
-     * fields the caller may see (`cf_N`). Unknown terms are skipped; false
-     * when none applied.
+     * own columns, its associations and computed columns (sorted like the
+     * web list) and custom fields the caller may see (`cf_N`). Unknown
+     * terms are skipped; false when none applied.
      *
      * @param  Builder<Issue>  $query
+     * @param  Closure(): Collection<string, FilterableField>  $sortOnlyFields
      */
-    private function applyRequestedSort(string $sort, Builder $query, QueryFilterEngine $engine): bool
+    private function applyRequestedSort(string $sort, Builder $query, QueryFilterEngine $engine, Closure $sortOnlyFields): bool
     {
         $applied = false;
 
@@ -344,8 +365,16 @@ final class IssueController extends Controller
 
             $key = self::SORT_FIELDS[$name] ?? (preg_match('/^cf_\d+$/', $name) === 1 ? $name : null);
 
-            if ($key !== null && $engine->field($key)?->isSortable()) {
-                $engine->applySort($query, [[$key, $direction]]);
+            if ($key === null) {
+                continue;
+            }
+
+            // QueryFilterEngine::applySort()'s own choice: the filter when it sorts, else the sort-only column.
+            $field = $engine->field($key);
+            $field = $field?->isSortable() ? $field : ($sortOnlyFields()->get($key) ?? $field);
+
+            if ($field?->isSortable()) {
+                $field->applySort($query, $direction);
                 $applied = true;
             }
         }
