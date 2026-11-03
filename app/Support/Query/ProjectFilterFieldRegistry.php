@@ -159,8 +159,14 @@ final class ProjectFilterFieldRegistry
             return $field !== null ? (new CustomFieldFilter($field))->applySort($query, $direction) : $query;
         }
 
-        // Redmine sorts the parent column by tree position (lft).
-        return $query->orderBy($sortKey === 'parent_id' ? '_lft' : $sortKey, $direction);
+        // Redmine sorts the parent column by tree position, always "lft ASC"
+        // whichever way the heading points (SortCriteria#append_order keeps a
+        // fixed order).
+        if ($sortKey === 'parent_id') {
+            return $query->orderBy('_lft');
+        }
+
+        return $query->orderBy($sortKey, $direction);
     }
 
     /**
