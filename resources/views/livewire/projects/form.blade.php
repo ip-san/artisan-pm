@@ -11,6 +11,7 @@ use App\Models\Setting;
 use App\Models\Tracker;
 use App\Models\User;
 use App\Models\Version;
+use App\Services\ProjectService;
 use App\Support\Issues\AssigneeChoice;
 use App\Enums\VersionStatus;
 use Illuminate\Support\Collection;
@@ -413,71 +414,54 @@ new #[Layout('components.layouts.app')] class extends Component
         $issueCustomFieldIds = $data['issueCustomFieldIds'] ?? [];
         unset($data['customFieldValues'], $data['trackerIds'], $data['issueCustomFieldIds']);
 
-        // Without select_project_publicity the posted value is ignored: an
-        // existing project keeps what it has, a new one takes the site default.
+        if ($this->project === null) {
+            // Redmine's ProjectsController#create, shared with the REST API.
+            $this->project = app(ProjectService::class)->create($data, auth()->user(), $customFieldData, $this->modules, $trackerIds, $issueCustomFieldIds);
+
+            $this->redirect(route('projects.show', $this->project), navigate: true);
+
+            return;
+        }
+
+        // Without select_project_publicity the posted value is ignored and
+        // the project keeps what it has.
         if (! $this->canSelectPublicity) {
-            if ($this->project) {
-                unset($data['is_public']);
-            } else {
-                $data['is_public'] = Setting::get('default_projects_public', true);
-            }
+            unset($data['is_public']);
         }
 
         // Redmine's safe_attributes: inherit_members may only be set by
         // someone who can see the parent whose members it would copy.
         if (! Project::mayChooseInheritMembers(auth()->user(), $data['parent_id'])) {
-            if ($this->project) {
-                unset($data['inherit_members']);
-            } else {
-                $data['inherit_members'] = false;
-            }
+            unset($data['inherit_members']);
         }
 
-        if ($this->project) {
-            $blockedTrackerNames = $this->project->trackerNamesInUseOutside($trackerIds);
+        $blockedTrackerNames = $this->project->trackerNamesInUseOutside($trackerIds);
 
-            if ($blockedTrackerNames->isNotEmpty()) {
-                $this->addError('trackerIds', __('このプロジェクトの課題で使用中のため外せません: :trackers', ['trackers' => $blockedTrackerNames->join(', ')]));
+        if ($blockedTrackerNames->isNotEmpty()) {
+            $this->addError('trackerIds', __('このプロジェクトの課題で使用中のため外せません: :trackers', ['trackers' => $blockedTrackerNames->join(', ')]));
 
-                return;
-            }
-
-            // Unchecking a field that is only explicitly linked to this
-            // project would make its pivot globally empty — flipping it to
-            // CustomField::isForAll() (applies to every OTHER project too),
-            // not just stopping it from applying here. That scope change
-            // can only be made from the custom field admin screen.
-            $fieldsLosingTheirLastLink = $this->project->issueCustomFieldsLosingTheirLastLink($issueCustomFieldIds);
-
-            if ($fieldsLosingTheirLastLink->isNotEmpty()) {
-                $this->addError('issueCustomFieldIds', __('この項目は他のどのプロジェクトにも紐付いていないため、ここで外すと全プロジェクト共通になってしまいます。外すにはカスタムフィールドの管理画面から対象プロジェクトを変更してください: :fields', ['fields' => $fieldsLosingTheirLastLink->pluck('name')->join(', ')]));
-
-                return;
-            }
-
-            $this->project->update($data);
-        } else {
-            $this->project = Project::create($data);
-
-            // Matches Redmine's ProjectsController#create, which only
-            // auto-adds the creator as a member for non-admins — an admin
-            // already sees every project regardless of membership, so
-            // granting them a role here would be a meaningless no-op at
-            // best and a confusing extra role at worst.
-            if (! auth()->user()->is_admin) {
-                $this->project->addDefaultMember(auth()->user());
-            }
+            return;
         }
 
-        // Redmine's safe_attributes: modules change only with select_project_modules; a new
-        // project without it gets the default modules.
+        // Unchecking a field that is only explicitly linked to this
+        // project would make its pivot globally empty — flipping it to
+        // CustomField::isForAll() (applies to every OTHER project too),
+        // not just stopping it from applying here. That scope change
+        // can only be made from the custom field admin screen.
+        $fieldsLosingTheirLastLink = $this->project->issueCustomFieldsLosingTheirLastLink($issueCustomFieldIds);
+
+        if ($fieldsLosingTheirLastLink->isNotEmpty()) {
+            $this->addError('issueCustomFieldIds', __('この項目は他のどのプロジェクトにも紐付いていないため、ここで外すと全プロジェクト共通になってしまいます。外すにはカスタムフィールドの管理画面から対象プロジェクトを変更してください: :fields', ['fields' => $fieldsLosingTheirLastLink->pluck('name')->join(', ')]));
+
+            return;
+        }
+
+        $this->project->update($data);
+
+        // Redmine's safe_attributes: modules change only with select_project_modules.
         if ($this->mayChooseModules) {
             $this->project->syncModules(
                 collect($this->modules)->map(fn (string $m) => ProjectModuleKey::from($m))->all()
-            );
-        } elseif ($this->project->wasRecentlyCreated) {
-            $this->project->syncModules(
-                collect(Project::defaultModuleNames())->map(fn (string $m) => ProjectModuleKey::from($m))->all()
             );
         }
 

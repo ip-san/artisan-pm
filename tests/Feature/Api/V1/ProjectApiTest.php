@@ -114,6 +114,26 @@ test('creating a project without is_public falls back to the default_projects_pu
     expect($project->is_public)->toBeFalse();
 });
 
+test('with sequential_project_identifiers on, a project created without an identifier takes the next one, as Redmine does', function () {
+    Setting::set('sequential_project_identifiers', true);
+    Project::factory()->create(['identifier' => 'project41']);
+    $admin = User::factory()->admin()->create();
+
+    Passport::actingAs($admin);
+
+    $this->postJson('/api/v1/projects', ['name' => 'Numbered'])
+        ->assertCreated()
+        ->assertJsonPath('data.identifier', 'project42');
+});
+
+test('without sequential_project_identifiers the identifier is still required', function () {
+    Passport::actingAs(User::factory()->admin()->create());
+
+    $this->postJson('/api/v1/projects', ['name' => 'Nameless'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('identifier');
+});
+
 test('a member with add_subprojects can create a subproject via the api', function () {
     $parent = Project::factory()->create();
     $user = User::factory()->create();

@@ -12,7 +12,7 @@ use App\Http\Requests\Api\V1\UpdateProjectRequest;
 use App\Http\Resources\Api\V1\ProjectResource;
 use App\Models\CustomField;
 use App\Models\Project;
-use App\Models\Setting;
+use App\Services\ProjectService;
 use App\Support\Api\CustomFieldPayload;
 use App\Support\Api\RedmineIssueListParams;
 use App\Support\Authorization\AuthorizationService;
@@ -73,32 +73,16 @@ final class ProjectController extends Controller
         return new ProjectResource($project);
     }
 
+    /**
+     * Created through ProjectService, the same path as the web form.
+     */
     public function store(StoreProjectRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $trackerIds = $data['tracker_ids'] ?? Project::defaultTrackerIds();
+        $trackerIds = $data['tracker_ids'] ?? null;
         $issueCustomFieldIds = $data['issue_custom_field_ids'] ?? [];
-        // Chosen modules only count with select_project_modules (Redmine's safe_attributes).
-        $chosenModules = Project::mayChooseModules($request->user(), null) ? ($data['modules'] ?? null) : null;
-        $modules = $chosenModules ?? Project::defaultModuleNames();
+        $modules = $data['modules'] ?? null;
         unset($data['tracker_ids'], $data['modules'], $data['issue_custom_field_ids']);
-
-        // Matches projects/form.blade.php's mount(): is_public isn't
-        // required, so an omitted field should fall back to the
-        // default_projects_public setting rather than silently leaving the
-        // column's raw default (and the in-memory model's null, per the
-        // same unrefreshed-attribute gap already worked around on status).
-        // Without select_project_publicity the value is ignored, as in the web form.
-        if (! Project::mayChoosePublicity($request->user(), null)) {
-            unset($data['is_public']);
-        }
-
-        $data['is_public'] ??= Setting::get('default_projects_public', true);
-
-        // As in the web form: ignored unless the requester can see the parent.
-        if (! Project::mayChooseInheritMembers($request->user(), $data['parent_id'] ?? null)) {
-            unset($data['inherit_members']);
-        }
 
         // A project that does not exist yet has no roles to hide fields from.
         $customFieldData = CustomFieldPayload::extract(
@@ -108,20 +92,7 @@ final class ProjectController extends Controller
             requireAll: true,
         );
 
-        $project = Project::create($data);
-        $project->setCustomFieldValues($customFieldData);
-
-        // Matches ProjectsController#create in Redmine and this app's own
-        // web form: an admin already sees every project regardless of
-        // membership, so auto-adding one as a member would be a
-        // meaningless no-op at best.
-        if (! $request->user()->is_admin) {
-            $project->addDefaultMember($request->user());
-        }
-
-        $project->syncModules(array_map(fn (string $m) => ProjectModuleKey::from($m), $modules));
-        $project->trackers()->sync($trackerIds);
-        $project->syncIssueCustomFieldIds($issueCustomFieldIds);
+        $project = app(ProjectService::class)->create($data, $request->user(), $customFieldData, $modules, $trackerIds, $issueCustomFieldIds);
 
         return (new ProjectResource($project))->response()->setStatusCode(201);
     }

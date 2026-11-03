@@ -6,6 +6,7 @@ namespace App\Http\Requests\Api\V1;
 
 use App\Enums\ProjectModuleKey;
 use App\Models\Project;
+use App\Models\Setting;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -33,12 +34,19 @@ final class StoreProjectRequest extends FormRequest
     }
 
     /**
-     * Redmine's API names the modules enabled_module_names; `modules` is this API's own name.
+     * Redmine's API names the modules enabled_module_names; `modules` is this
+     * API's own name. With sequential_project_identifiers on, a project sent
+     * without an identifier takes the next one (Redmine's
+     * Project#initialize), as the web form does.
      */
     protected function prepareForValidation(): void
     {
         if ($this->has('enabled_module_names') && ! $this->has('modules')) {
             $this->merge(['modules' => $this->input('enabled_module_names')]);
+        }
+
+        if (! $this->filled('identifier') && Setting::get('sequential_project_identifiers', false)) {
+            $this->merge(['identifier' => Project::nextIdentifier()]);
         }
     }
 
