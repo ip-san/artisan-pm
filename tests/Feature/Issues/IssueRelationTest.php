@@ -92,6 +92,24 @@ test('a duplicate relation is rejected', function () {
         ->assertHasErrors(['relatedIssueId']);
 });
 
+test('a second relation of another type between the same two issues is rejected', function () {
+    $project = Project::factory()->create();
+    $user = relationProjectMember($project);
+    $issue = makeIssue($project);
+    $other = makeIssue($project);
+    IssueRelation::create(['issue_from_id' => $issue->id, 'issue_to_id' => $other->id, 'relation_type' => 'blocks']);
+
+    // Redmine keeps one relation per ordered pair, whatever its type.
+    Livewire::actingAs($user)
+        ->test('issues.show', ['project' => $project, 'issue' => $issue])
+        ->set('relationType', 'duplicates')
+        ->set('relatedIssueId', $other->id)
+        ->call('addRelation')
+        ->assertHasErrors(['relatedIssueId']);
+
+    expect(IssueRelation::count())->toBe(1);
+});
+
 test('a relation cannot be created to an issue the user cannot view', function () {
     // Cross-project relations are allowed here specifically so this
     // exercises the visibility check rather than being rejected by the

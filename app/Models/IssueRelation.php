@@ -52,6 +52,17 @@ final class IssueRelation extends Model
     }
 
     /**
+     * Whether a relation of any type is already stored from $fromId to
+     * $toId, both as normalize() stores them: Redmine allows one relation
+     * per ordered pair (its unique index on issue_from_id, issue_to_id),
+     * so "relates" and "blocks" cannot both join A to B.
+     */
+    public static function existsBetween(int $fromId, int $toId): bool
+    {
+        return self::query()->where('issue_from_id', $fromId)->where('issue_to_id', $toId)->exists();
+    }
+
+    /**
      * Redmine's IssueRelation#reverse_if_needed: a reverse type
      * (`follows`, `blocked`, `duplicated`, `copied_from`) is stored as its
      * forward type with the ends swapped, and `relates` always runs from

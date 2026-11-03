@@ -309,7 +309,7 @@ new #[Layout('components.layouts.app')] class extends Component
         [$fromId, $toId, $type] = IssueRelation::normalize($this->issue->id, $otherId, $this->relationType);
         $from = $fromId === $this->issue->id ? $this->issue : $other;
 
-        if (IssueRelation::query()->where('issue_from_id', $fromId)->where('issue_to_id', $toId)->where('relation_type', $type)->exists()) {
+        if (IssueRelation::existsBetween($fromId, $toId)) {
             return __('この関連は既に登録されています。');
         }
 

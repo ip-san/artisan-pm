@@ -435,7 +435,7 @@ final class IssueService
      */
     public function addRelation(Issue $from, int $toIssueId, string $relationType, ?int $delay, User $actor): IssueRelation
     {
-        [$storedFromId, $storedToId, $storedType] = IssueRelation::normalize($from->id, $toIssueId, $relationType);
+        [$storedFromId, $storedToId] = IssueRelation::normalize($from->id, $toIssueId, $relationType);
 
         Validator::make(
             ['issue_to_id' => $toIssueId, 'relation_type' => $relationType, 'delay' => $delay],
@@ -443,8 +443,8 @@ final class IssueService
                 'issue_to_id' => [
                     'required', 'integer', Rule::exists('issues', 'id'),
                     Rule::notIn([$from->id]),
-                    function (string $attribute, mixed $value, Closure $fail) use ($storedFromId, $storedToId, $storedType): void {
-                        if (IssueRelation::query()->where('issue_from_id', $storedFromId)->where('issue_to_id', $storedToId)->where('relation_type', $storedType)->exists()) {
+                    function (string $attribute, mixed $value, Closure $fail) use ($storedFromId, $storedToId): void {
+                        if (IssueRelation::existsBetween($storedFromId, $storedToId)) {
                             $fail(__('この関連は既に登録されています。'));
                         }
                     },
