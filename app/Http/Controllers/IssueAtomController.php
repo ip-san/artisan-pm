@@ -27,8 +27,9 @@ use LogicException;
  * up to three sort levels, over the list's sort-only columns too
  * (IssueSortOnlyFields) — through ListQueryString, so the Atom link on
  * the list reproduces the current view. As in Redmine, the filters and
- * sort decide which issues make the feed cap (feeds_limit) and the
- * entries are then shown newest-updated first.
+ * sort (newest issue first when none is chosen, IssueQuery's default)
+ * decide which issues make the feed cap (feeds_limit) and the entries
+ * are then shown newest-updated first.
  */
 final class IssueAtomController extends Controller
 {
@@ -68,7 +69,8 @@ final class IssueAtomController extends Controller
         $query = $engine->applyFilters($query, $state['filters']);
         $query = $state['sort'] !== []
             ? $engine->applySort($query, $state['sort'], IssueSortOnlyFields::for($project, $scopeProjects, auth()->user()))
-            : $query->latest('updated_at');
+            : $query;
+        $query->orderByDesc('issues.id');
 
         $entries = $query
             ->limit(ActivityFeedController::limit())

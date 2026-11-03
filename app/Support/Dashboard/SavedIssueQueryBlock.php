@@ -150,7 +150,7 @@ final class SavedIssueQueryBlock
             [$column, $direction] = explode(':', $settings['sort']);
             $builder->orderBy($column, $direction)->orderBy('id', $direction);
         } elseif ($sortCriteria !== []) {
-            $builder = $engine->applySort($builder, $sortCriteria, IssueSortOnlyFields::for($project, $scopeProjects, $user));
+            $builder = $engine->applySort($builder, $sortCriteria, IssueSortOnlyFields::for($project, $scopeProjects, $user))->orderByDesc('issues.id');
         } else {
             $builder->orderByDesc('id');
         }

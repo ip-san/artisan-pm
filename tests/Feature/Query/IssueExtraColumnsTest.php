@@ -205,3 +205,15 @@ test('the total estimate counts only the subtasks the viewer may see', function 
     expect($list->instance()->columnValue($row, 'total_estimated_hours'))->toBe('3:00')
         ->and($parent->fresh()->totalEstimatedHours())->toBe(7.0);
 });
+
+test('issues that tie on the sorted column come newest first', function () {
+    $project = Project::factory()->create();
+    $viewer = extraViewer($project);
+    $first = extraIssue($project, ['subject' => 'Same']);
+    $second = extraIssue($project, ['subject' => 'Same']);
+    $third = extraIssue($project, ['subject' => 'Same']);
+
+    $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->set('statusFilter', 'all')->call('sortBy', 'subject');
+
+    expect($list->get('issues')->getCollection()->pluck('id')->all())->toBe([$third->id, $second->id, $first->id]);
+});

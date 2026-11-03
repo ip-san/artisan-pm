@@ -301,3 +301,14 @@ test('the feed sorts by the columns the list sorts though they are no filter: a 
     $this->actingAs($user)->get(route('issues.global-atom', ['statusFilter' => 'all', 'sortKey' => "cf_{$points->id}", 'sortDirection' => 'desc']))
         ->assertSee('Alpha', false)->assertSee('Charlie', false)->assertDontSee('Bravo', false);
 });
+
+test('without a sort the newest issues make the feed cap, however recently others were updated', function () {
+    Setting::set('feeds_limit', '1');
+    $project = Project::factory()->create(['is_public' => true]);
+    $user = issueAtomMember($project);
+    issueAtomIssue($project, ['subject' => 'Old but touched', 'updated_at' => now()]);
+    issueAtomIssue($project, ['subject' => 'Newest issue', 'updated_at' => now()->subWeek()]);
+
+    $this->actingAs($user)->get(route('issues.atom', $project))
+        ->assertOk()->assertSee('Newest issue')->assertDontSee('Old but touched');
+});

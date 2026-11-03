@@ -398,11 +398,11 @@ new #[Layout('components.layouts.app')] class extends Component
 
         if ($sortCriteria !== []) {
             $query = $this->engine->applySort($query, $sortCriteria, $this->sortOnlyFields());
-        } else {
-            $query->orderByDesc('id');
         }
 
-        return $query;
+        // Redmine's IssueQuery#issues ends every order with issues.id DESC,
+        // so rows that tie on the chosen columns keep a stable order.
+        return $query->orderByDesc('issues.id');
     }
 
     /**
