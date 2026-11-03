@@ -42,12 +42,12 @@
             '' => array_merge([
                 $entry(__('マイページ'), 'home', route('my-page.index'), ['my-page.*'], $user !== null),
                 $entry(__('プロジェクト'), 'folder', route('projects.index'), ['projects.index', 'projects.create']),
-                $entry(__('課題'), 'issue', route('issues.global-index'), ['issues.global-index']),
-                $entry(__('工数'), 'clock', route('time-entries.global-index'), ['time-entries.global-index'], $user !== null),
+                $entry(__('課題'), 'issue', route('issues.global-index'), ['issues.global-index'], $allows('viewAnyGlobally', \App\Models\Issue::class)),
+                $entry(__('工数'), 'clock', route('time-entries.global-index'), ['time-entries.global-index'], $user !== null && $allows('viewAnyGlobally', \App\Models\TimeEntry::class)),
                 $entry(__('活動'), 'activity', route('activity.global-index'), ['activity.global-index']),
-                $entry(__('お知らせ'), 'news', route('news.global-index'), ['news.global-index']),
-                $entry(__('カレンダー'), 'calendar', route('calendar.global-index'), ['calendar.global-index']),
-                $entry(__('ガントチャート'), 'gantt', route('gantt.global-index'), ['gantt.global-index']),
+                $entry(__('お知らせ'), 'news', route('news.global-index'), ['news.global-index'], $allows('viewAnyGlobally', \App\Models\News::class)),
+                $entry(__('カレンダー'), 'calendar', route('calendar.global-index'), ['calendar.global-index'], $allows('viewCalendarGlobally', [])),
+                $entry(__('ガントチャート'), 'gantt', route('gantt.global-index'), ['gantt.global-index'], $allows('viewGanttGlobally', [])),
                 $entry(__('検索'), 'search', route('search.global-index'), ['search.global-index']),
             ], $user === null ? [] : array_map(
                 fn ($item) => $entry($item->label, 'plugin', $item->url, []),
