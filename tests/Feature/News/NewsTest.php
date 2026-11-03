@@ -207,3 +207,10 @@ test('creating a news item auto-watches its author', function () {
 
     expect($news->isWatchedBy($user))->toBeTrue();
 });
+
+test('the global news list and its feed need view_news through some role', function () {
+    $user = newsMember(Project::factory()->create(), ['view_project']);
+
+    $this->actingAs($user)->get(route('news.global-index'))->assertForbidden();
+    $this->actingAs($user)->get(route('news.global-atom'))->assertForbidden();
+});

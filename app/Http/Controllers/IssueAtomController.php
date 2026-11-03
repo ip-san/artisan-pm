@@ -34,6 +34,8 @@ final class IssueAtomController extends Controller
     {
         if ($project !== null) {
             Gate::authorize('viewAny', [Issue::class, $project]);
+        } else {
+            Gate::authorize('viewAnyGlobally', Issue::class);
         }
 
         $state = ListQueryString::fromRequestInput($request->query());

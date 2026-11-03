@@ -42,6 +42,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function mount(): void
     {
+        $this->authorize('viewCalendarGlobally');
+
         $this->year = $this->year ?: \App\Support\Format\DateTimes::today()->year;
         $this->month = $this->month ?: \App\Support\Format\DateTimes::today()->month;
 

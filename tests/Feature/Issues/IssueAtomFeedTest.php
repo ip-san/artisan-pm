@@ -252,3 +252,19 @@ test('the cross-project issue feed needs a login or atom key when login is requi
 
     $this->get(route('issues.global-atom'))->assertRedirect(route('login'));
 });
+
+test('the global issue list, its exports and its feed need view_issues through some role', function () {
+    $outsider = issueAtomMember(Project::factory()->create(), ['view_project']);
+
+    $this->actingAs($outsider)->get(route('issues.global-index'))->assertForbidden();
+    $this->actingAs($outsider)->get(route('issues.global-atom'))->assertForbidden();
+
+    $member = issueAtomMember(Project::factory()->create());
+    $csv = Livewire::actingAs($member)->test('issues.index')->assertOk();
+    $pdf = Livewire::actingAs($member)->test('issues.index');
+
+    Member::query()->where('user_id', $member->id)->delete();
+
+    $csv->call('exportCsv')->assertForbidden();
+    $pdf->call('exportPdf')->assertForbidden();
+});

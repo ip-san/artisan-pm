@@ -15,6 +15,11 @@ new #[Layout('components.layouts.app')] class extends Component
     use SelectsPageSize;
     use WithPagination;
 
+    public function mount(): void
+    {
+        $this->authorize('viewAnyGlobally', News::class);
+    }
+
     /**
      * Matches Redmine's NewsController#index with no project_id — every
      * news item across every project the current user can view_news in,

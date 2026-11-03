@@ -20,6 +20,16 @@ final class NewsPolicy
         return $this->authorization->can($user, 'view_news', $project);
     }
 
+    /**
+     * The cross-project news list (/news): Redmine's find_optional_project
+     * runs authorize_global, so it needs view_news through some role of
+     * the viewer's.
+     */
+    public function viewAnyGlobally(?User $user): bool
+    {
+        return $this->authorization->canGlobally($user, 'view_news');
+    }
+
     public function view(?User $user, News $news): bool
     {
         return $this->authorization->can($user, 'view_news', $news->project);

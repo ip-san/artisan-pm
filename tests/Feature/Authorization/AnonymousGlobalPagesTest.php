@@ -144,6 +144,8 @@ test('a guest is refused a page whose permission the Anonymous role lacks', func
     'view_documents' => ['view_documents', ['documents', 'document']],
     'view_files' => ['view_files', ['files']],
     'view_gantt' => ['view_gantt', ['gantt']],
+    'view_issues' => ['view_issues', ['issues']],
+    'view_calendar' => ['view_calendar', ['calendar']],
 ]);
 
 test('without the permission the global pages show nothing of that project', function () {
@@ -167,10 +169,11 @@ test('the global news list shows a guest only the news of public projects whose 
         ->assertDontSee('モジュール無効のニュースZQX');
 });
 
-test('without view_news the global news list shows a guest nothing', function () {
+test('without view_news the global news list and its feed refuse a guest', function () {
     anonymousGlobalScenario(['view_project']);
 
-    $this->get(route('news.global-index'))->assertOk()->assertDontSee('公開ニュースZQX');
+    $this->get(route('news.global-index'))->assertForbidden();
+    $this->get(route('news.global-atom'))->assertForbidden();
 });
 
 test('a guest is refused the pages of a disabled module and the global pages skip it', function () {

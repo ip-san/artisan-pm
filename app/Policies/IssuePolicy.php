@@ -24,6 +24,16 @@ final class IssuePolicy
     }
 
     /**
+     * The cross-project issue list (/issues): Redmine's
+     * find_optional_project runs authorize_global, so it needs view_issues
+     * through some role of the viewer's.
+     */
+    public function viewAnyGlobally(?User $user): bool
+    {
+        return $this->authorization->canGlobally($user, 'view_issues');
+    }
+
+    /**
      * Redmine's Issue#visible?: a role holding view_issues whose visibility
      * tier and tracker limits match the issue (Issue::isVisibleTo()).
      */

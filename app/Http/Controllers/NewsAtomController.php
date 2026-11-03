@@ -24,6 +24,8 @@ final class NewsAtomController extends Controller
     {
         if ($project !== null) {
             Gate::authorize('viewAny', [News::class, $project]);
+        } else {
+            Gate::authorize('viewAnyGlobally', News::class);
         }
 
         $query = News::query()->with(['author', 'project']);

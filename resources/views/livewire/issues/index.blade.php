@@ -272,6 +272,8 @@ new #[Layout('components.layouts.app')] class extends Component
         if ($project?->exists) {
             $this->authorize('viewAny', [Issue::class, $project]);
             $this->project = $project;
+        } else {
+            $this->authorize('viewAnyGlobally', Issue::class);
         }
 
         $this->bulkTimeEntryTodo = IssueTimeEntryDisposition::defaultForIssueDeletion()->value;
@@ -1207,6 +1209,8 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         if ($this->project !== null) {
             $this->authorize('viewAny', [Issue::class, $this->project]);
+        } else {
+            $this->authorize('viewAnyGlobally', Issue::class);
         }
 
         // Redmine's csv-export-options form: 'selected columns' (the list's
@@ -1258,6 +1262,8 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         if ($this->project !== null) {
             $this->authorize('viewAny', [Issue::class, $this->project]);
+        } else {
+            $this->authorize('viewAnyGlobally', Issue::class);
         }
 
         $columns = array_diff($this->shownColumns, self::BLOCK_COLUMNS);
