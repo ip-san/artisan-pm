@@ -2,6 +2,7 @@
 
 use App\Models\Project;
 use App\Models\Version;
+use App\Services\AttachmentService;
 use App\Support\Attachments\AttachmentValidationRules;
 use App\Support\Authorization\AuthorizationService;
 use Illuminate\Support\Collection;
@@ -145,9 +146,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $this->authorize('manageFiles', $target);
 
-        $description = trim((string) ($this->attachmentDescriptions[$mediaId] ?? ''));
-        $media->setCustomProperty('description', $description !== '' ? $description : null);
-        $media->save();
+        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
     }
 }; ?>
 

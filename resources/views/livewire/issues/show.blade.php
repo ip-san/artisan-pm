@@ -15,6 +15,7 @@ use App\Models\TimeEntry;
 use App\Models\Tracker;
 use App\Models\User;
 use App\Rules\IssueRelationTarget;
+use App\Services\AttachmentService;
 use App\Services\IssueJournalizer;
 use App\Services\IssueService;
 use App\Services\ReactionService;
@@ -721,9 +722,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $media = $this->issue->attachments()->firstWhere('id', $mediaId);
         abort_if($media === null, 404);
 
-        $description = trim((string) ($this->attachmentDescriptions[$mediaId] ?? ''));
-        $media->setCustomProperty('description', $description !== '' ? $description : null);
-        $media->save();
+        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
     }
 
     public bool $confirmingDelete = false;

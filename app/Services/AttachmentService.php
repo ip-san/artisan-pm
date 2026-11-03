@@ -17,9 +17,18 @@ final class AttachmentService
      */
     public function describe(Media $media, ?string $input): void
     {
+        $this->applyDescription($media, $input);
+        $media->save();
+    }
+
+    /**
+     * The same rule without saving, for a caller that changes other
+     * attributes of the attachment in the same write.
+     */
+    public function applyDescription(Media $media, ?string $input): void
+    {
         $description = trim((string) $input);
 
         $media->setCustomProperty('description', $description !== '' ? $description : null);
-        $media->save();
     }
 }

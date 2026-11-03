@@ -7,15 +7,12 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreNewsRequest;
 use App\Http\Requests\Api\V1\UpdateNewsRequest;
-use App\Http\Resources\Api\V1\NewsResource;
-use App\Events\NewsCommentCreated;
-use App\Events\NewsCreated;
-use App\Events\NewsDeleted;
-use App\Events\NewsUpdated;
 use App\Http\Resources\Api\V1\NewsCommentResource;
+use App\Http\Resources\Api\V1\NewsResource;
 use App\Models\News;
 use App\Models\NewsComment;
 use App\Models\Project;
+use App\Services\NewsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -29,6 +26,8 @@ use Illuminate\Support\Facades\Gate;
  */
 final class NewsController extends Controller
 {
+    public function __construct(private readonly NewsService $newsService) {}
+
     public function index(Project $project): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', [News::class, $project]);
@@ -78,15 +77,7 @@ final class NewsController extends Controller
 
     public function store(StoreNewsRequest $request, Project $project): JsonResponse
     {
-        $news = new News($request->validated());
-        $news->project()->associate($project);
-        $news->author()->associate($request->user());
-        $news->save();
-
-        // The same follow-ups as the web form: the author watches their own
-        // announcement and the created event drives mail and webhooks.
-        $news->watchers()->create(['user_id' => $request->user()->id]);
-        NewsCreated::dispatch($news);
+        $news = $this->newsService->create($project, $request->user(), $request->validated());
 
         return (new NewsResource($news->loadCount('comments')))->response()->setStatusCode(201);
     }
@@ -100,13 +91,7 @@ final class NewsController extends Controller
 
         $data = $request->validate(['content' => ['required', 'string']]);
 
-        $comment = NewsComment::create([
-            'news_id' => $news->id,
-            'author_id' => $request->user()->id,
-            'content' => $data['content'],
-        ]);
-
-        NewsCommentCreated::dispatch($comment);
+        $comment = $this->newsService->comment($news, $request->user(), $data['content']);
 
         return (new NewsCommentResource($comment))->response()->setStatusCode(201);
     }
@@ -128,9 +113,7 @@ final class NewsController extends Controller
 
     public function update(UpdateNewsRequest $request, News $news): NewsResource
     {
-        $news->update($request->validated());
-
-        NewsUpdated::dispatch($news);
+        $this->newsService->update($news, $request->validated());
 
         return new NewsResource($news->loadCount('comments'));
     }
@@ -139,9 +122,7 @@ final class NewsController extends Controller
     {
         Gate::authorize('delete', $news);
 
-        NewsDeleted::dispatch($news);
-
-        $news->delete();
+        $this->newsService->delete($news);
 
         return response()->json(status: 204);
     }
