@@ -143,6 +143,7 @@ test('a guest is refused a page whose permission the Anonymous role lacks', func
     'view_news' => ['view_news', ['news', 'news item']],
     'view_documents' => ['view_documents', ['documents', 'document']],
     'view_files' => ['view_files', ['files']],
+    'view_gantt' => ['view_gantt', ['gantt']],
 ]);
 
 test('without the permission the global pages show nothing of that project', function () {

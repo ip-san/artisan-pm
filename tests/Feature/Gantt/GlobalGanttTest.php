@@ -94,6 +94,21 @@ test('a subtask in another project is drawn under its own project', function () 
     expect($keys)->toContain("i{$parentIssue->id}@1")->toContain("i{$foreignChild->id}@1");
 });
 
+test('the chart and its exports need view_gantt through some role', function () {
+    $outsider = globalGanttMember(Project::factory()->create(), ['view_issues']);
+
+    $this->actingAs($outsider)->get(route('gantt.global-index'))->assertForbidden();
+
+    $member = globalGanttMember(Project::factory()->create());
+    $pdf = Livewire::actingAs($member)->test('gantt.global-index')->assertOk();
+    $png = Livewire::actingAs($member)->test('gantt.global-index');
+
+    Member::query()->where('user_id', $member->id)->delete();
+
+    $pdf->call('exportPdf')->assertForbidden();
+    $png->call('exportPng')->assertForbidden();
+});
+
 test('a project without view_gantt contributes no rows even with view_issues', function () {
     $gantt = Project::factory()->create();
     $issuesOnly = Project::factory()->create(['name' => 'IssuesOnlyProject']);

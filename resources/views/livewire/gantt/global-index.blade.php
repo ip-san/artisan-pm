@@ -47,10 +47,10 @@ new #[Layout('components.layouts.app')] class extends Component
         return null;
     }
 
-    /**
-     * Each project's own view_gantt already narrowed what is drawn.
-     */
-    protected function authorizeGanttExport(): void {}
+    protected function authorizeGanttExport(): void
+    {
+        $this->authorize('viewGanttGlobally');
+    }
 
     protected function exportBaseName(): string
     {
@@ -64,6 +64,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function mount(): void
     {
+        $this->authorize('viewGanttGlobally');
+
         $this->mountGanttChart();
     }
 

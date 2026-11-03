@@ -36,6 +36,8 @@ final class TimeEntryAtomController extends Controller
     {
         if ($project !== null) {
             Gate::authorize('viewAny', [TimeEntry::class, $project]);
+        } else {
+            Gate::authorize('viewAnyGlobally', TimeEntry::class);
         }
 
         $state = ListQueryString::fromRequestInput($request->query());
