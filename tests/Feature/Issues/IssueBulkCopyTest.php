@@ -12,6 +12,7 @@ use App\Models\IssueStatus;
 use App\Models\Member;
 use App\Models\Project;
 use App\Models\Role;
+use App\Models\Setting;
 use App\Models\Tracker;
 use App\Models\User;
 use App\Models\Version;
@@ -84,6 +85,61 @@ test('copying an issue creates a copied_to relation back to the source', functio
 
     expect($relation)->not->toBeNull()
         ->and($relation->relation_type)->toBe(IssueRelationType::CopiedTo);
+});
+
+test('a copy into another project links back only while cross_project_issue_relations is on, as Redmine', function () {
+    $source = Project::factory()->create();
+    $target = Project::factory()->create();
+    $tracker = Tracker::factory()->create();
+    $author = User::factory()->create();
+    $issue = bulkCopyIssue($source, $tracker);
+
+    $unlinked = app(IssueCopier::class)->copy($issue, $target, $tracker->id, $author);
+    expect(IssueRelation::query()->where('issue_to_id', $unlinked->id)->exists())->toBeFalse()
+        ->and($issue->journals()->count())->toBe(0);
+
+    Setting::set('cross_project_issue_relations', true);
+    $linked = app(IssueCopier::class)->copy($issue, $target, $tracker->id, $author);
+
+    expect(IssueRelation::query()
+        ->where('issue_from_id', $issue->id)
+        ->where('issue_to_id', $linked->id)
+        ->where('relation_type', IssueRelationType::CopiedTo->value)
+        ->exists())->toBeTrue();
+});
+
+test('the copied_to relation is journalized on both the source and the copy, as Redmine', function () {
+    $project = Project::factory()->create();
+    $tracker = Tracker::factory()->create();
+    $author = User::factory()->create();
+    $source = bulkCopyIssue($project, $tracker);
+
+    $copy = app(IssueCopier::class)->copy($source, $project, $tracker->id, $author);
+
+    $sourceJournal = $source->journals()->with('details')->sole();
+    $sourceDetail = $sourceJournal->details->sole();
+    expect($sourceJournal->user_id)->toBe($author->id)
+        ->and($sourceDetail->property)->toBe('relation')
+        ->and($sourceDetail->prop_key)->toBe('copied_to')
+        ->and($sourceDetail->old_value)->toBeNull()
+        ->and($sourceDetail->new_value)->toBe((string) $copy->id);
+
+    $copyDetail = $copy->journals()->with('details')->sole()->details->sole();
+    expect($copyDetail->property)->toBe('relation')
+        ->and($copyDetail->prop_key)->toBe('copied_from')
+        ->and($copyDetail->new_value)->toBe((string) $source->id);
+});
+
+test('a copy that is not linked journalizes nothing', function () {
+    $project = Project::factory()->create();
+    $tracker = Tracker::factory()->create();
+    $author = User::factory()->create();
+    $source = bulkCopyIssue($project, $tracker);
+
+    $copy = app(IssueCopier::class)->copy($source, $project, $tracker->id, $author, linkCopy: false);
+
+    expect($source->journals()->count())->toBe(0)
+        ->and($copy->journals()->count())->toBe(0);
 });
 
 test('a user without copy_issues cannot bulk copy issues', function () {

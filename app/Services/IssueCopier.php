@@ -11,6 +11,7 @@ use App\Models\CustomField;
 use App\Models\Issue;
 use App\Models\IssueRelation;
 use App\Models\Project;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\Watcher;
 use App\Support\Issues\AssigneeChoice;
@@ -39,10 +40,7 @@ final class IssueCopier
      * bulk-copy form, whose checkboxes are checked by default). Subtasks
      * are duplicated only when $copySubtasks is true (see copySubtasks()).
      * A copied_to relation is created back to $source unless $linkCopy is
-     * false, matching Redmine's Issue#after_create_from_copy. Unlike
-     * Redmine, this isn't gated by cross_project_issue_relations, since
-     * the relation records provenance rather than being a user-authored
-     * cross-project link.
+     * false (see linkCopy()).
      */
     public function copy(Issue $source, Project $targetProject, int $trackerId, User $actor, bool $copyAttachments = true, bool $copyWatchers = true, bool $copySubtasks = false, bool $linkCopy = true): Issue
     {
@@ -77,18 +75,35 @@ final class IssueCopier
     public function finishCopy(Issue $source, Issue $copy, Project $targetProject, User $actor, bool $linkCopy, bool $copyAttachments, bool $copyWatchers, bool $copySubtasks): void
     {
         if ($linkCopy) {
-            IssueRelation::create([
-                'issue_from_id' => $source->id,
-                'issue_to_id' => $copy->id,
-                'relation_type' => IssueRelationType::CopiedTo->value,
-            ]);
+            $this->linkCopy($source, $copy, $actor);
         }
 
         $this->copyAttachmentsAndWatchers($source, $copy, $copyAttachments, $copyWatchers);
 
         if ($copySubtasks) {
-            $this->copySubtasks($source, $copy, $targetProject, $actor, $copyAttachments, $copyWatchers);
+            $this->copySubtasks($source, $copy, $targetProject, $actor, $copyAttachments, $copyWatchers, $linkCopy);
         }
+    }
+
+    /**
+     * Redmine's Issue#after_create_from_copy: the copied_to relation from
+     * $source to $copy, only within one project or while
+     * cross_project_issue_relations is on, journalized on both issues by
+     * $actor (Issue#relation_added) like any other new relation.
+     */
+    private function linkCopy(Issue $source, Issue $copy, User $actor): void
+    {
+        if ($source->project_id !== $copy->project_id && ! Setting::get('cross_project_issue_relations', false)) {
+            return;
+        }
+
+        $relation = IssueRelation::create([
+            'issue_from_id' => $source->id,
+            'issue_to_id' => $copy->id,
+            'relation_type' => IssueRelationType::CopiedTo->value,
+        ]);
+
+        $this->journalizer->journalizeRelation($relation, added: true, actor: $actor);
     }
 
     /**
@@ -102,9 +117,10 @@ final class IssueCopier
      * other is cleared, the category is kept or matched by name, and the assignee
      * only while active and a member of the target project. Subtasks the
      * actor may not see are never copied (no disclosure of private
-     * issues). No copied_to relation is created for subtasks, like Redmine.
+     * issues). Each subtask copy is linked back to its own source when the
+     * copy is ($linkCopy), as Redmine's subtask copies keep the :link option.
      */
-    private function copySubtasks(Issue $source, Issue $copy, Project $targetProject, User $actor, bool $copyAttachments, bool $copyWatchers): void
+    private function copySubtasks(Issue $source, Issue $copy, Project $targetProject, User $actor, bool $copyAttachments, bool $copyWatchers, bool $linkCopy): void
     {
         $source->loadMissing('project');
         $reachableVersionIds = $targetProject->sharedVersions()->pluck('id');
@@ -155,6 +171,10 @@ final class IssueCopier
                     'is_private' => $child->is_private,
                     'parent_id' => $copiedIds[$parentId]->id,
                 ], $actor, $this->copiedCustomFieldData($child));
+
+                if ($linkCopy) {
+                    $this->linkCopy($child, $subtaskCopy, $actor);
+                }
 
                 $this->copyAttachmentsAndWatchers($child, $subtaskCopy, $copyAttachments, $copyWatchers);
 

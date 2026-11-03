@@ -154,6 +154,8 @@ test('the bulk copy form respects the link and attachment settings', function ()
     $target = Project::factory()->create();
     $target->trackers()->attach($tracker);
     Member::factory()->for($target)->for($user)->create()->roles()->attach(Role::factory()->create(['permissions' => ['view_issues', 'add_issues']]));
+    // A copy into another project is linked only while cross-project relations are allowed.
+    Setting::set('cross_project_issue_relations', true);
 
     Setting::set('link_copied_issue', 'no');
     Livewire::actingAs($user)->test('issues.index', ['project' => $project])->set('selected', [$source->id])->set('bulkCopyToProjectId', $target->id)->set('bulkCopyToTrackerId', $tracker->id)->call('applyBulkCopy');
