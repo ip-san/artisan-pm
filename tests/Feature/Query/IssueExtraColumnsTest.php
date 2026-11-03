@@ -61,7 +61,7 @@ test('the extra columns are offered and rendered for an issue', function () {
         ->and($cell('updated_at'))->not->toBe('');
 });
 
-test('an issue without journals falls back to its author, and blank fields stay blank', function () {
+test('an issue without journals has no last updater, and blank fields stay blank', function () {
     $project = Project::factory()->create();
     $viewer = extraViewer($project);
     $author = User::factory()->create(['name' => 'Original Author']);
@@ -70,7 +70,8 @@ test('an issue without journals falls back to its author, and blank fields stay 
     $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->set('columns', ['subject', 'last_updated_by', 'last_notes', 'parent_id', 'closed_on'])->set('statusFilter', 'all');
     $issue = $list->get('issues')->getCollection()->first();
 
-    expect($list->instance()->columnValue($issue, 'last_updated_by'))->toBe('Original Author')
+    // Redmine's load_visible_last_updated_by leaves it blank rather than naming the author.
+    expect($list->instance()->columnValue($issue, 'last_updated_by'))->toBe('')
         ->and($list->instance()->columnValue($issue, 'last_notes'))->toBe('')
         ->and($list->instance()->columnValue($issue, 'parent_id'))->toBe('')
         ->and($list->instance()->columnValue($issue, 'closed_on'))->toBe('');
@@ -122,7 +123,7 @@ test('the CSV export carries the new columns and the private note never leaks', 
     $viewer = extraViewer($project);
     $issue = extraIssue($project, ['subject' => 'Exported']);
     Journal::create(['issue_id' => $issue->id, 'user_id' => $viewer->id, 'notes' => 'Public note', 'created_at' => now()->subMinute()]);
-    Journal::create(['issue_id' => $issue->id, 'user_id' => $viewer->id, 'notes' => 'Private note', 'private_notes' => true]);
+    Journal::create(['issue_id' => $issue->id, 'user_id' => User::factory()->create()->id, 'notes' => 'Private note', 'private_notes' => true]);
 
     $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->set('columns', ['subject', 'last_notes', 'is_private'])->set('statusFilter', 'all');
     $list->call('exportCsv')->assertFileDownloaded();
@@ -158,4 +159,49 @@ test('the # column sorts by issue number, highest first on the first click', fun
 
     $list->call('sortBy', 'id');
     expect($list->get('issues')->getCollection()->pluck('id')->all())->toBe([$first->id, $second->id]);
+});
+
+test('the last updater and last notes come from the newest journal the viewer may read', function () {
+    $project = Project::factory()->create();
+    $viewer = extraViewer($project);
+    $editor = User::factory()->create(['firstname' => 'Ed', 'lastname' => 'Editor', 'name' => 'Ed Editor']);
+    $secret = User::factory()->create(['firstname' => 'Sue', 'lastname' => 'Secret', 'name' => 'Sue Secret']);
+    $issue = extraIssue($project, ['subject' => 'Busy']);
+    Journal::create(['issue_id' => $issue->id, 'user_id' => $editor->id, 'notes' => 'Public remark']);
+    Journal::create(['issue_id' => $issue->id, 'user_id' => $secret->id, 'notes' => 'Hidden remark', 'private_notes' => true]);
+    Journal::create(['issue_id' => $issue->id, 'user_id' => $viewer->id, 'notes' => 'My own private remark', 'private_notes' => true]);
+    Journal::create(['issue_id' => $issue->id, 'user_id' => $secret->id, 'notes' => 'Second hidden remark', 'private_notes' => true]);
+
+    $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->set('columns', ['subject', 'last_updated_by', 'last_notes'])->set('statusFilter', 'all');
+    $row = $list->get('issues')->getCollection()->first();
+
+    expect($list->instance()->columnValue($row, 'last_updated_by'))->toBe($viewer->name)
+        ->and($list->instance()->columnValue($row, 'last_notes'))->toBe('My own private remark');
+});
+
+test('the private column is offered only to a viewer who may set issues private', function () {
+    $project = Project::factory()->create();
+    $viewer = extraViewer($project);
+
+    expect(Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->get('availableColumns'))->not->toHaveKey('is_private');
+
+    $setter = User::factory()->create();
+    Member::factory()->for($project)->for($setter)->create()->roles()->attach(Role::factory()->create(['permissions' => ['view_issues', 'set_own_issues_private']]));
+
+    expect(Livewire::actingAs($setter)->test('issues.index', ['project' => $project])->get('availableColumns'))->toHaveKey('is_private');
+});
+
+test('the total estimate counts only the subtasks the viewer may see', function () {
+    $project = Project::factory()->create();
+    $viewer = User::factory()->create();
+    Member::factory()->for($project)->for($viewer)->create()->roles()->attach(Role::factory()->create(['permissions' => ['view_issues'], 'issues_visibility' => 'default']));
+    $parent = extraIssue($project, ['subject' => 'Parent', 'estimated_hours' => 1]);
+    extraIssue($project, ['parent_id' => $parent->id, 'estimated_hours' => 2]);
+    extraIssue($project, ['parent_id' => $parent->id, 'estimated_hours' => 4, 'is_private' => true, 'author_id' => User::factory()->create()->id]);
+
+    $list = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])->set('columns', ['subject', 'total_estimated_hours'])->set('statusFilter', 'all');
+    $row = $list->get('issues')->getCollection()->firstWhere('id', $parent->id);
+
+    expect($list->instance()->columnValue($row, 'total_estimated_hours'))->toBe('3:00')
+        ->and($parent->fresh()->totalEstimatedHours())->toBe(7.0);
 });

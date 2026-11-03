@@ -1016,8 +1016,11 @@ new #[Layout('components.layouts.app')] class extends Component
         <div>
             <span class="text-neutral-500">{{ __('予定工数:') }}</span>
             {{ $issue->estimated_hours !== null ? __(':hours 時間', ['hours' => \App\Support\Format\Hours::format((float) $issue->estimated_hours)]) : '-' }}
-            @if (! $issue->isLeaf() && $issue->totalEstimatedHours() > 0)
-                <span class="text-neutral-500">{{ __('(合計: :hours 時間)', ['hours' => \App\Support\Format\Hours::format($issue->totalEstimatedHours())]) }}</span>
+            @php
+                $totalEstimatedHours = $issue->isLeaf() ? 0.0 : $issue->visibleTotalEstimatedHours(auth()->user());
+            @endphp
+            @if ($totalEstimatedHours > 0)
+                <span class="text-neutral-500">{{ __('(合計: :hours 時間)', ['hours' => \App\Support\Format\Hours::format($totalEstimatedHours)]) }}</span>
             @endif
         </div>
         @if ($issue->estimated_hours !== null)

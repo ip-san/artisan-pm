@@ -82,7 +82,7 @@ final class IssueResource extends JsonResource
             'due_date' => $issue->due_date?->toDateString(),
             'done_ratio' => $issue->done_ratio,
             'estimated_hours' => $issue->estimated_hours !== null ? (float) $issue->estimated_hours : null,
-            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? $issue->totalEstimatedHours() : null,
+            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? $issue->visibleTotalEstimatedHours($request->user()) : null,
             'estimated_remaining_hours' => $issue->estimated_hours !== null ? $issue->estimatedRemainingHours() : null,
             // Logged time is only shown to those who may see time entries,
             // as in Redmine's issues/show.api.rsb.

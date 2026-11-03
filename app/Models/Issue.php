@@ -20,7 +20,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -303,27 +302,6 @@ final class Issue extends Model implements HasMedia
     }
 
     /**
-     * The newest journal, for the "last updated by" column.
-     *
-     * @return HasOne<Journal, $this>
-     */
-    public function lastJournal(): HasOne
-    {
-        return $this->hasOne(Journal::class)->latestOfMany();
-    }
-
-    /**
-     * The newest public journal that has notes, for the "last notes" column
-     * (private notes are never offered).
-     *
-     * @return HasOne<Journal, $this>
-     */
-    public function lastNotesJournal(): HasOne
-    {
-        return $this->hasOne(Journal::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('private_notes', false)->whereNotNull('notes')->where('notes', '<>', ''));
-    }
-
-    /**
      * @return BelongsToMany<Changeset, $this>
      */
     public function changesets(): BelongsToMany
@@ -568,6 +546,23 @@ final class Issue extends Model implements HasMedia
         $ids = $this->descendantIds()->push($this->id);
 
         return (float) Issue::query()->whereIn('id', $ids)->sum('estimated_hours');
+    }
+
+    /**
+     * {@see self::totalEstimatedHours()} as $viewer is shown it: only the
+     * descendants they may see count, as Redmine's
+     * `self_and_descendants.visible.sum(:estimated_hours)`. The parent's
+     * own rollups use totalEstimatedHours(), which counts every one.
+     */
+    public function visibleTotalEstimatedHours(?User $viewer): float
+    {
+        if ($this->isLeaf()) {
+            return (float) ($this->estimated_hours ?? 0);
+        }
+
+        $ids = $this->descendantIds()->push($this->id);
+
+        return (float) Issue::query()->whereIn('issues.id', $ids)->visible($viewer)->sum('estimated_hours');
     }
 
     /**

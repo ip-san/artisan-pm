@@ -25,6 +25,7 @@ use App\Services\IssueService;
 use App\Services\WorkflowService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Issues\VisibleJournals;
 use App\Support\Query\ColumnSort;
 use App\Enums\FilterFieldType;
 use App\Support\Query\FilterableField;
@@ -376,8 +377,8 @@ new #[Layout('components.layouts.app')] class extends Component
             ->when(in_array('attachments', $this->columns, true), fn (Builder $q) => $q->with('media'))
             ->when(in_array('watchers', $this->columns, true), fn (Builder $q) => $q->with('watchers.user'))
             ->when(in_array('project_id', $this->columns, true), fn (Builder $q) => $q->with('project'))
-            ->when(in_array('last_updated_by', $this->columns, true), fn (Builder $q) => $q->with('lastJournal.user'))
-            ->when(in_array('last_notes', $this->columns, true), fn (Builder $q) => $q->with('lastNotesJournal'))
+            ->when(in_array('last_updated_by', $this->columns, true), fn (Builder $q) => $q->afterQuery(fn ($issues) => app(VisibleJournals::class)->preloadLast($issues, auth()->user(), withNotesOnly: false)))
+            ->when(in_array('last_notes', $this->columns, true), fn (Builder $q) => $q->afterQuery(fn ($issues) => app(VisibleJournals::class)->preloadLast($issues, auth()->user(), withNotesOnly: true)))
             ->when(array_intersect(['spent_hours', 'total_spent_hours', 'total_estimated_hours'], $this->columns) !== [], fn (Builder $q) => $q->withCount('children'))
             ->when(array_intersect(['spent_hours', 'total_spent_hours'], $this->columns) !== [], fn (Builder $q) => $q->withSum(['timeEntries' => fn ($entries) => $entries->visibleToAcrossProjects(auth()->user(), $this->timeEntryProjects)], 'hours'));
 
@@ -598,10 +599,7 @@ new #[Layout('components.layouts.app')] class extends Component
             }
 
             // Resolved directly rather than through the filter engine's
-            // options(): that field is only offered to a viewer who holds
-            // set_issues_private/set_own_issues_private (Redmine gates the
-            // filter that way), but is_private is offered as a groupBy
-            // (and display column) regardless of that permission.
+            // options(), which need not be built for the grouping alone.
             if ($column === 'is_private') {
                 return in_array($rawKey, [1, '1', true], true) ? __('はい') : __('いいえ');
             }
@@ -1040,7 +1038,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     /**
      * displayColumns() less the core fields every tracker of the list
-     * disables (Redmine's IssueQuery#available_columns).
+     * disables, and less the private flag for a viewer who may not set it
+     * anywhere (Redmine's IssueQuery#available_columns).
      *
      * @return array<string, string>
      */
@@ -1051,6 +1050,12 @@ new #[Layout('components.layouts.app')] class extends Component
             ? $this->scopeProjects->flatMap(fn (Project $project) => $project->trackers)->unique('id')->values()
             : IssueFilterFieldRegistry::rolledUpTrackers($this->project, $this->scopeProjects),
         );
+
+        $authorization = app(AuthorizationService::class);
+
+        if (! $authorization->canGlobally(auth()->user(), 'set_issues_private') && ! $authorization->canGlobally(auth()->user(), 'set_own_issues_private')) {
+            $hidden[] = 'is_private';
+        }
 
         return array_diff_key(self::displayColumns(), array_flip($hidden));
     }
@@ -1207,12 +1212,12 @@ new #[Layout('components.layouts.app')] class extends Component
             'parent_subject' => $issue->relationLoaded('parent') ? ($issue->parent?->subject ?? '') : ($issue->parent()->visible(auth()->user())->first()?->subject ?? ''),
             'updated_at' => \App\Support\Format\DateTimes::dateTime($issue->updated_at) ?? '',
             'closed_on' => \App\Support\Format\DateTimes::dateTime($issue->closed_on) ?? '',
-            'last_updated_by' => ($issue->lastJournal?->user ?? $issue->author)->name,
+            'last_updated_by' => (string) $issue->getRelationValue('lastJournal')?->user?->name,
             'is_private' => $issue->is_private ? __('はい') : __('いいえ'),
             'description' => (string) $issue->description,
-            'last_notes' => (string) $issue->lastNotesJournal?->notes,
+            'last_notes' => (string) $issue->getRelationValue('lastNotesJournal')?->notes,
             'estimated_hours' => $issue->estimated_hours !== null ? \App\Support\Format\Hours::format((float) $issue->estimated_hours, false) : '',
-            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? \App\Support\Format\Hours::format($issue->totalEstimatedHours(), false) : '',
+            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? \App\Support\Format\Hours::format($issue->visibleTotalEstimatedHours(auth()->user()), false) : '',
             'estimated_remaining_hours' => $issue->estimated_hours !== null ? \App\Support\Format\Hours::format($issue->estimatedRemainingHours(), false) : '',
             'spent_hours' => \App\Support\Format\Hours::format($issue->spentHours(), false),
             'total_spent_hours' => \App\Support\Format\Hours::format($issue->visibleSpentHours(auth()->user(), withDescendants: true), false),
@@ -1246,6 +1251,14 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $columns = array_values(array_unique($columns));
         $issues = $this->exportedIssues();
+
+        // "All columns" and the last-notes checkbox can add columns the
+        // list itself did not load for.
+        foreach (['last_updated_by' => false, 'last_notes' => true] as $column => $withNotesOnly) {
+            if (in_array($column, $columns, true)) {
+                app(VisibleJournals::class)->preloadLast($issues, auth()->user(), $withNotesOnly);
+            }
+        }
 
         return CsvWriter::download($this->project !== null ? "{$this->project->identifier}-issues.csv" : 'issues.csv', function (CsvWriter $csv) use ($columns, $issues): void {
             $csv->row(array_map(fn ($key) => $this->availableColumns[$key] ?? $key, $columns));

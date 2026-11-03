@@ -79,7 +79,7 @@ function computedSortOrder(User $viewer, Project $project, string $column, int $
 
 test('the headings of the columns Redmine sorts are sort buttons, the others are not', function () {
     $project = Project::factory()->create();
-    $viewer = computedSortViewer($project);
+    $viewer = computedSortViewer($project, ['view_issues', 'view_time_entries', 'set_issues_private']);
     computedSortIssue($project);
 
     $sortable = ['parent_id', 'estimated_remaining_hours', 'total_estimated_hours', 'spent_hours', 'total_spent_hours', 'last_updated_by', 'is_private'];
