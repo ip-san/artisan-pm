@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Enums\EnumerationType;
 use App\Events\MessagePosted;
-use App\Events\NewsCommentCreated;
 use App\Models\Enumeration;
 use App\Models\Issue;
 use App\Models\Journal;
@@ -57,6 +56,7 @@ final class IncomingMailService
         private readonly IssueService $issues,
         private readonly AuthorizationService $authorization,
         private readonly MailKeywordParser $keywords,
+        private readonly NewsService $news,
     ) {}
 
     public function fetchAndProcess(): int
@@ -316,29 +316,7 @@ final class IncomingMailService
             return null;
         }
 
-        foreach ($mail->attachments as $attachment) {
-            if ($attachment['content'] === '') {
-                continue;
-            }
-
-            // Isolated per attachment — e.g. one that fails media-library's
-            // max_file_size check shouldn't abort the loop and leave the
-            // issue (already created above) missing every attachment after
-            // it, or get the whole message misreported as a failure when
-            // most of it succeeded.
-            try {
-                $issue->addMediaFromString($attachment['content'])
-                    ->usingFileName($attachment['filename'] !== '' ? $attachment['filename'] : 'attachment')
-                    ->withCustomProperties([AttachmentUploader::PROPERTY => $issue->author_id])
-                    ->toMediaCollection('attachments');
-            } catch (Throwable $e) {
-                Log::warning('Incoming mail: failed to attach a file to the created issue.', [
-                    'issue_id' => $issue->id,
-                    'filename' => $attachment['filename'],
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
+        $this->attachFiles($issue, $mail, $issue->author_id, 'Incoming mail: failed to attach a file to the created issue.', 'issue_id');
 
         return $issue;
     }
@@ -387,24 +365,7 @@ final class IncomingMailService
             return null;
         }
 
-        foreach ($mail->attachments as $attachment) {
-            if ($attachment['content'] === '') {
-                continue;
-            }
-
-            try {
-                $updated->addMediaFromString($attachment['content'])
-                    ->usingFileName($attachment['filename'] !== '' ? $attachment['filename'] : 'attachment')
-                    ->withCustomProperties([AttachmentUploader::PROPERTY => $author->id])
-                    ->toMediaCollection('attachments');
-            } catch (Throwable $e) {
-                Log::warning('Incoming mail: failed to attach a file to a reply comment.', [
-                    'issue_id' => $updated->id,
-                    'filename' => $attachment['filename'],
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
+        $this->attachFiles($updated, $mail, $author->id, 'Incoming mail: failed to attach a file to a reply comment.', 'issue_id');
 
         return $updated;
     }
@@ -440,7 +401,7 @@ final class IncomingMailService
             'content' => $content,
         ]);
 
-        $this->attachFiles($reply, $mail, $author);
+        $this->attachFiles($reply, $mail, $author->id, 'Incoming mail: failed to attach a file to a forum reply.', 'message_id');
         MessagePosted::dispatch($reply);
         $topic->touch();
 
@@ -465,22 +426,19 @@ final class IncomingMailService
             return null;
         }
 
-        $comment = NewsComment::create([
-            'news_id' => $news->id,
-            'author_id' => $author->id,
-            'content' => $content,
-        ]);
-
-        NewsCommentCreated::dispatch($comment);
-
-        return $comment;
+        return $this->news->comment($news, $author, $content);
     }
 
     /**
-     * Adds the mail's attachments to a forum post, one at a time so a file
-     * that fails does not lose the others.
+     * Adds the mail's attachments to $record as uploaded by $uploaderId.
+     * Isolated per attachment: one that fails (media-library's
+     * max_file_size check, say) is logged under $failure and does not lose
+     * the others, nor get the whole message, already recorded, reported as
+     * a failure.
+     *
+     * @param  string  $recordKey  the log context key of $record's id
      */
-    private function attachFiles(ForumMessage $record, ParsedIncomingMail $mail, User $author): void
+    private function attachFiles(Issue|ForumMessage $record, ParsedIncomingMail $mail, int $uploaderId, string $failure, string $recordKey): void
     {
         foreach ($mail->attachments as $attachment) {
             if ($attachment['content'] === '') {
@@ -490,11 +448,11 @@ final class IncomingMailService
             try {
                 $record->addMediaFromString($attachment['content'])
                     ->usingFileName($attachment['filename'] !== '' ? $attachment['filename'] : 'attachment')
-                    ->withCustomProperties([AttachmentUploader::PROPERTY => $author->id])
+                    ->withCustomProperties([AttachmentUploader::PROPERTY => $uploaderId])
                     ->toMediaCollection('attachments');
             } catch (Throwable $e) {
-                Log::warning('Incoming mail: failed to attach a file to a forum reply.', [
-                    'message_id' => $record->id,
+                Log::warning($failure, [
+                    $recordKey => $record->id,
                     'filename' => $attachment['filename'],
                     'error' => $e->getMessage(),
                 ]);
