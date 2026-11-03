@@ -426,41 +426,56 @@ final class IssueService
      * Creates a relation from $from to the issue $toIssueId with the same
      * checks as the issue page's "add relation" (IssueRelationTarget, as
      * $actor sees the target, plus existence, self and duplicate checks),
-     * then journals it on both issues and reschedules a precedes/follows
-     * successor, as the page does. The caller authorizes the action; the
-     * CSV import uses it for its relation columns (A1-28c).
+     * then stores it through storeRelation(). The caller authorizes the
+     * action; the CSV import uses it for its relation columns (A1-28c).
+     * Like Redmine, the checks run on the relation as entered and the
+     * duplicate check on the relation as it will be stored.
      *
      * @throws ValidationException
      */
     public function addRelation(Issue $from, int $toIssueId, string $relationType, ?int $delay, User $actor): IssueRelation
     {
+        [$storedFromId, $storedToId, $storedType] = IssueRelation::normalize($from->id, $toIssueId, $relationType);
+
         Validator::make(
             ['issue_to_id' => $toIssueId, 'relation_type' => $relationType, 'delay' => $delay],
             [
                 'issue_to_id' => [
                     'required', 'integer', Rule::exists('issues', 'id'),
                     Rule::notIn([$from->id]),
-                    Rule::unique('issue_relations', 'issue_to_id')
-                        ->where('issue_from_id', $from->id)
-                        ->where('relation_type', $relationType),
+                    function (string $attribute, mixed $value, Closure $fail) use ($storedFromId, $storedToId, $storedType): void {
+                        if (IssueRelation::query()->where('issue_from_id', $storedFromId)->where('issue_to_id', $storedToId)->where('relation_type', $storedType)->exists()) {
+                            $fail(__('この関連は既に登録されています。'));
+                        }
+                    },
                     new IssueRelationTarget($from, $relationType, $actor),
                 ],
-                // 'copied_to' is here only for the CSV importer's
-                // relation_copied_to/relation_copied_from columns
-                // (A15-15) — the manual "add relation" form and the REST
-                // API create a copied_to relation through their own
-                // direct IssueRelation::create() path, not through this
-                // method.
-                'relation_type' => ['required', Rule::in(['relates', 'blocks', 'duplicates', 'precedes', 'follows', 'copied_to'])],
+                'relation_type' => ['required', Rule::in(array_keys(IssueRelation::WRITABLE_TYPES))],
                 'delay' => ['nullable', 'integer', 'min:0'],
             ],
         )->validate();
 
+        return $this->storeRelation($from->id, $toIssueId, $relationType, $delay, $actor);
+    }
+
+    /**
+     * Stores an already-validated relation the way every path creates one
+     * (issue page, REST API, CSV import), as Redmine's
+     * IssueRelation#handle_issue_order does before saving: a reverse type
+     * is written as its forward type with the ends swapped (relates runs
+     * from the lower id), a precedes relation keeps its delay (0 when
+     * none is given) and every other type drops it. Then journals it on
+     * both issues and reschedules a precedes successor.
+     */
+    public function storeRelation(int $fromId, int $toId, string $relationType, ?int $delay, User $actor): IssueRelation
+    {
+        [$fromId, $toId, $type] = IssueRelation::normalize($fromId, $toId, $relationType);
+
         $relation = IssueRelation::create([
-            'issue_from_id' => $from->id,
-            'issue_to_id' => $toIssueId,
-            'relation_type' => $relationType,
-            'delay' => in_array($relationType, ['precedes', 'follows'], true) ? $delay : null,
+            'issue_from_id' => $fromId,
+            'issue_to_id' => $toId,
+            'relation_type' => $type,
+            'delay' => $type === IssueRelationType::Precedes->value ? ($delay ?? 0) : null,
         ]);
 
         $this->journalizer->journalizeRelation($relation, added: true, actor: $actor);

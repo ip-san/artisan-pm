@@ -322,16 +322,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return $message;
         }
 
-        $relation = IssueRelation::create([
-            'issue_from_id' => $fromId,
-            'issue_to_id' => $toId,
-            'relation_type' => $type,
-            // Only a precedes relation keeps a delay, as in Redmine.
-            'delay' => $type === 'precedes' ? $this->relationDelay : null,
-        ]);
-
-        app(IssueJournalizer::class)->journalizeRelation($relation, added: true, actor: auth()->user());
-        app(IssueService::class)->rescheduleFromRelation($relation, auth()->user());
+        app(IssueService::class)->storeRelation($fromId, $toId, $type, $this->relationDelay, auth()->user());
 
         return null;
     }

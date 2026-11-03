@@ -264,6 +264,20 @@ test('a delay is recorded on a precedes relation but discarded for other types',
     ])->assertCreated()->assertJsonPath('data.delay', null);
 });
 
+test('a precedes relation created without a delay reports a delay of 0, as Redmine stores it', function () {
+    $project = Project::factory()->create();
+    $user = apiRelationMember($project);
+    $issue = apiRelationIssue($project);
+    $target = apiRelationIssue($project);
+
+    Passport::actingAs($user);
+
+    $this->postJson("/api/v1/issues/{$issue->id}/relations", [
+        'issue_to_id' => $target->id,
+        'relation_type' => 'precedes',
+    ])->assertCreated()->assertJsonPath('data.delay', 0);
+});
+
 test('every Redmine relation type is accepted and a reverse one is stored swapped, like reverse_if_needed', function (string $given, string $stored, bool $swapped) {
     $project = Project::factory()->create();
     $user = apiRelationMember($project);

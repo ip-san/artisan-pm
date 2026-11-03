@@ -10,6 +10,8 @@ use App\Models\Role;
 use App\Models\Setting;
 use App\Models\Tracker;
 use App\Models\User;
+use App\Services\IssueService;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 function relationProjectMember(Project $project, array $permissions = ['view_issues', 'manage_issue_relations']): User
@@ -175,6 +177,52 @@ test('delay is discarded for relation types other than precedes/follows', functi
 
     $relation = IssueRelation::where('issue_from_id', $issue->id)->where('issue_to_id', $other->id)->firstOrFail();
     expect($relation->delay)->toBeNull();
+});
+
+test('a precedes relation without a delay is stored with a delay of 0, as Redmine does', function () {
+    $project = Project::factory()->create();
+    $user = relationProjectMember($project);
+    $issue = makeIssue($project);
+    $other = makeIssue($project);
+
+    Livewire::actingAs($user)
+        ->test('issues.show', ['project' => $project, 'issue' => $issue])
+        ->set('relationType', 'follows')
+        ->set('relatedIssueId', $other->id)
+        ->call('addRelation')
+        ->assertHasNoErrors();
+
+    $relation = IssueRelation::where('issue_from_id', $other->id)->where('issue_to_id', $issue->id)->firstOrFail();
+    expect($relation->relation_type->value)->toBe('precedes')
+        ->and($relation->delay)->toBe(0);
+});
+
+test('IssueService::addRelation stores a relation as Redmine does: reversed, relates ordered by id, precedes delay defaulted', function () {
+    $project = Project::factory()->create();
+    $user = relationProjectMember($project);
+    $first = makeIssue($project);
+    $second = makeIssue($project);
+    $third = makeIssue($project);
+    $service = app(IssueService::class);
+
+    $follows = $service->addRelation($second, $first->id, 'follows', 2, $user);
+    $relates = $service->addRelation($third, $first->id, 'relates', 4, $user);
+    $precedes = $service->addRelation($second, $third->id, 'precedes', null, $user);
+
+    expect([$follows->issue_from_id, $follows->issue_to_id, $follows->relation_type->value, $follows->delay])->toBe([$first->id, $second->id, 'precedes', 2])
+        ->and([$relates->issue_from_id, $relates->issue_to_id, $relates->relation_type->value, $relates->delay])->toBe([$first->id, $third->id, 'relates', null])
+        ->and($precedes->delay)->toBe(0);
+});
+
+test('IssueService::addRelation rejects a follows relation already stored as the reverse precedes', function () {
+    $project = Project::factory()->create();
+    $user = relationProjectMember($project);
+    $predecessor = makeIssue($project);
+    $successor = makeIssue($project);
+    IssueRelation::create(['issue_from_id' => $predecessor->id, 'issue_to_id' => $successor->id, 'relation_type' => 'precedes', 'delay' => 0]);
+
+    expect(fn () => app(IssueService::class)->addRelation($successor, $predecessor->id, 'follows', null, $user))
+        ->toThrow(ValidationException::class);
 });
 
 test('the relation list shows the delay for a precedes relation', function () {

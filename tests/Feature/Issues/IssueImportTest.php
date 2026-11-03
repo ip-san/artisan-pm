@@ -640,7 +640,9 @@ test('relation columns link rows by unique id and existing issues by number thro
         ->and($import->failed_count)->toBe(0)
         ->and(IssueRelation::where(['issue_from_id' => $a->id, 'issue_to_id' => $b->id, 'relation_type' => 'blocks'])->exists())->toBeTrue()
         ->and(IssueRelation::where(['issue_from_id' => $existing->id, 'issue_to_id' => $b->id, 'relation_type' => 'blocks'])->exists())->toBeTrue()
-        ->and(IssueRelation::where(['issue_from_id' => $b->id, 'issue_to_id' => $existing->id, 'relation_type' => 'follows'])->value('delay'))->toBe(2)
+        // Stored as Redmine's reverse_if_needed writes it: "B follows X" is "X precedes B".
+        ->and(IssueRelation::where(['issue_from_id' => $existing->id, 'issue_to_id' => $b->id, 'relation_type' => 'precedes'])->value('delay'))->toBe(2)
+        ->and(IssueRelation::where('relation_type', 'follows')->exists())->toBeFalse()
         ->and(IssueRelation::where('issue_to_id', $hidden->id)->orWhere('issue_from_id', $hidden->id)->exists())->toBeFalse()
         ->and(collect($import->errors)->where('row', 4)->pluck('message')->all())->toHaveCount(3)
         ->and(collect($import->errors)->where('row', 4)->pluck('message')->implode(' '))->toContain('課題が見つかりません。')
