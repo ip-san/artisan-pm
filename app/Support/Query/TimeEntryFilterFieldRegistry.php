@@ -61,7 +61,7 @@ final class TimeEntryFilterFieldRegistry
         $viewer ??= auth()->user();
 
         $fields = self::nativeFields(
-            new NativeColumnFilter('project_id', __('プロジェクト'), 'project_id', FilterFieldType::Select, self::selectOperators(), fn () => $projects->pluck('name', 'id')->all()),
+            new NativeColumnFilter('project_id', __('プロジェクト'), 'project_id', FilterFieldType::Select, self::selectOperators(), fn () => $projects->pluck('name', 'id')->all(), sortUsing: AssociationSort::byName('projects', 'project_id')),
             fn () => $projects->flatMap(fn (Project $project) => $project->users)->unique('id'),
             fn () => $projects->flatMap(fn (Project $project) => $project->activities(includeInactive: true))->unique('id'),
         );
@@ -88,9 +88,9 @@ final class TimeEntryFilterFieldRegistry
 
         return array_values(array_filter([
             $projectFilter,
-            new NativeColumnFilter('user_id', __('ユーザー'), 'user_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users())),
-            new NativeColumnFilter('author_id', __('作成者'), 'author_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users())),
-            new NativeColumnFilter('activity_id', __('作業分類'), 'activity_id', FilterFieldType::Select, $selectOperators, fn () => $activities()->pluck('name', 'id')->all()),
+            new NativeColumnFilter('user_id', __('ユーザー'), 'user_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users()), sortUsing: AssociationSort::user('user_id')),
+            new NativeColumnFilter('author_id', __('作成者'), 'author_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users()), sortUsing: AssociationSort::user('author_id')),
+            new NativeColumnFilter('activity_id', __('作業分類'), 'activity_id', FilterFieldType::Select, $selectOperators, fn () => $activities()->pluck('name', 'id')->all(), sortUsing: AssociationSort::byPosition('enumerations', 'activity_id')),
             new NativeColumnFilter('spent_on', __('日付'), 'spent_on', FilterFieldType::Date, $dateOperators),
             new NativeColumnFilter('created_at', __('作成日'), 'created_at', FilterFieldType::Date, $dateOperators, storesTime: true),
             new NativeColumnFilter('hours', __('時間'), 'hours', FilterFieldType::Integer, self::integerOperators()),

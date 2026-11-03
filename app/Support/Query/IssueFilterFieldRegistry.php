@@ -104,7 +104,7 @@ final class IssueFilterFieldRegistry
         $versions = $projects->flatMap(fn (Project $project) => $project->versions)->unique('id');
 
         $nativeFields = self::nativeFields(
-            new NativeColumnFilter('project_id', __('プロジェクト'), 'project_id', FilterFieldType::Select, self::selectOperators(), fn () => $projects->pluck('name', 'id')->all()),
+            new NativeColumnFilter('project_id', __('プロジェクト'), 'project_id', FilterFieldType::Select, self::selectOperators(), fn () => $projects->pluck('name', 'id')->all(), sortUsing: AssociationSort::byName('projects', 'project_id')),
             fn () => $trackers,
             fn () => $categories,
             fn () => $users,
@@ -148,13 +148,13 @@ final class IssueFilterFieldRegistry
 
         return array_values(array_filter([
             $projectFilter,
-            new NativeColumnFilter('status_id', __('ステータス'), 'status_id', FilterFieldType::Select, $selectOperators, fn () => IssueStatus::query()->orderBy('position')->pluck('name', 'id')->all()),
-            new NativeColumnFilter('tracker_id', __('トラッカー'), 'tracker_id', FilterFieldType::Select, $selectOperators, fn () => $trackers()->pluck('name', 'id')->all()),
-            new NativeColumnFilter('priority_id', __('優先度'), 'priority_id', FilterFieldType::Select, $selectOperators, fn () => Enumeration::query()->ofType(EnumerationType::IssuePriority)->orderBy('position')->pluck('name', 'id')->all()),
-            new NativeColumnFilter('category_id', __('カテゴリ'), 'category_id', FilterFieldType::Select, $selectOperators, fn () => $categories()->pluck('name', 'id')->all()),
+            new NativeColumnFilter('status_id', __('ステータス'), 'status_id', FilterFieldType::Select, $selectOperators, fn () => IssueStatus::query()->orderBy('position')->pluck('name', 'id')->all(), sortUsing: AssociationSort::byPosition('issue_statuses', 'status_id')),
+            new NativeColumnFilter('tracker_id', __('トラッカー'), 'tracker_id', FilterFieldType::Select, $selectOperators, fn () => $trackers()->pluck('name', 'id')->all(), sortUsing: AssociationSort::byPosition('trackers', 'tracker_id')),
+            new NativeColumnFilter('priority_id', __('優先度'), 'priority_id', FilterFieldType::Select, $selectOperators, fn () => Enumeration::query()->ofType(EnumerationType::IssuePriority)->orderBy('position')->pluck('name', 'id')->all(), sortUsing: AssociationSort::byPosition('enumerations', 'priority_id')),
+            new NativeColumnFilter('category_id', __('カテゴリ'), 'category_id', FilterFieldType::Select, $selectOperators, fn () => $categories()->pluck('name', 'id')->all(), sortUsing: AssociationSort::byName('issue_categories', 'category_id')),
             self::assigneeFilter($selectOperators, $users, $projectIds, $viewer),
-            new NativeColumnFilter('author_id', __('作成者'), 'author_id', FilterFieldType::Select, $selectOperators, fn () => ($viewer !== null ? ['me' => __('<< 自分 >>')] : []) + User::nameOptions($users()), resolvesMe: true),
-            new NativeColumnFilter('fixed_version_id', __('対象バージョン'), 'fixed_version_id', FilterFieldType::Select, $selectOperators, fn () => $versions()->pluck('name', 'id')->all()),
+            new NativeColumnFilter('author_id', __('作成者'), 'author_id', FilterFieldType::Select, $selectOperators, fn () => ($viewer !== null ? ['me' => __('<< 自分 >>')] : []) + User::nameOptions($users()), resolvesMe: true, sortUsing: AssociationSort::user('author_id')),
+            new NativeColumnFilter('fixed_version_id', __('対象バージョン'), 'fixed_version_id', FilterFieldType::Select, $selectOperators, fn () => $versions()->pluck('name', 'id')->all(), sortUsing: AssociationSort::version('fixed_version_id')),
             new NativeColumnFilter('subject', __('題名'), 'subject', FilterFieldType::Text, self::textOperators()),
             new NativeColumnFilter('start_date', __('開始日'), 'start_date', FilterFieldType::Date, $dateOperators),
             new NativeColumnFilter('due_date', __('期日'), 'due_date', FilterFieldType::Date, $dateOperators),

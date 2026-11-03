@@ -138,3 +138,24 @@ test('the global time entry list totals hours across every visible project', fun
 test('a guest is redirected to login when visiting the global time entry list', function () {
     $this->get(route('time-entries.global-index'))->assertRedirect(route('login'));
 });
+
+test('the user and activity columns sort by name and position, not by id', function () {
+    $project = Project::factory()->create();
+    $viewer = globalListTimeEntryMember($project);
+    // Created first, so the lower id, but placed second.
+    $later = Enumeration::factory()->create(['type' => EnumerationType::TimeEntryActivity->value, 'name' => 'Later']);
+    $earlier = Enumeration::factory()->create(['type' => EnumerationType::TimeEntryActivity->value, 'name' => 'Earlier']);
+    $later->update(['position' => 2]);
+    $earlier->update(['position' => 1]);
+    $zed = User::factory()->create(['firstname' => 'Zed', 'lastname' => 'Adams', 'name' => 'Zed Adams']);
+    $amy = User::factory()->create(['firstname' => 'Amy', 'lastname' => 'Young', 'name' => 'Amy Young']);
+
+    $first = TimeEntry::factory()->for($project)->create(['activity_id' => $later->id, 'user_id' => $zed->id]);
+    $second = TimeEntry::factory()->for($project)->create(['activity_id' => $earlier->id, 'user_id' => $amy->id]);
+
+    $list = Livewire::actingAs($viewer)->test('time-entries.global-index')->set('sortKey', 'activity_id')->set('sortDirection', 'asc');
+    expect($list->get('timeEntries')->pluck('id')->all())->toBe([$second->id, $first->id]);
+
+    $list->set('sortKey', 'user_id');
+    expect($list->get('timeEntries')->pluck('id')->all())->toBe([$second->id, $first->id]);
+});

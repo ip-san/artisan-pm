@@ -115,3 +115,29 @@ test('loading a query with fewer sort levels clears any previously set secondary
     expect($component->get('sortKey'))->toBe('subject')
         ->and($component->get('sortKey2'))->toBeNull();
 });
+
+test('lookup columns sort by the position or name of what they point at, not their id', function () {
+    $project = Project::factory()->create();
+    $user = multiSortMember($project);
+    // Created first, so the lower id, but placed second.
+    $later = Tracker::factory()->create(['name' => 'Later']);
+    $earlier = Tracker::factory()->create(['name' => 'Earlier']);
+    $later->update(['position' => 2]);
+    $earlier->update(['position' => 1]);
+    $project->trackers()->attach([$later->id, $earlier->id]);
+    $zed = User::factory()->create(['firstname' => 'Zed', 'lastname' => 'Adams', 'name' => 'Zed Adams']);
+    $amy = User::factory()->create(['firstname' => 'Amy', 'lastname' => 'Young', 'name' => 'Amy Young']);
+
+    $first = Issue::factory()->for($project)->create(['tracker_id' => $later->id, 'author_id' => $zed->id]);
+    $second = Issue::factory()->for($project)->create(['tracker_id' => $earlier->id, 'author_id' => $amy->id]);
+
+    $component = Livewire::actingAs($user)
+        ->test('issues.index', ['project' => $project])
+        ->set('statusFilter', 'all')
+        ->set('sortKey', 'tracker_id')
+        ->set('sortDirection', 'asc');
+    expect($component->get('issues')->pluck('id')->all())->toBe([$second->id, $first->id]);
+
+    $component->set('sortKey', 'author_id');
+    expect($component->get('issues')->pluck('id')->all())->toBe([$second->id, $first->id]);
+});
