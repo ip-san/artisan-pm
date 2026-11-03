@@ -96,6 +96,13 @@ final class AssigneeFilter implements FilterableField
             ->orWhereIn($groupColumn, $groupIds));
     }
 
+    /**
+     * By the assignee's name as the user_format setting orders users
+     * (Redmine's assigned_to column sorts by User.fields_for_order_statement).
+     * A group stands where Redmine keeps it, in the users table with no
+     * first name and its name as the last name, so the first-name formats
+     * put groups first.
+     */
     public function applySort(Builder $query, string $direction): Builder
     {
         $direction = $direction === 'desc' ? 'desc' : 'asc';
@@ -105,13 +112,15 @@ final class AssigneeFilter implements FilterableField
         // `groups` is a reserved word on MySQL 8 / MariaDB, so the names
         // are quoted by the connection's grammar.
         $grammar = $query->getQuery()->getGrammar();
-        $users = $grammar->wrapTable('users');
         $groups = $grammar->wrapTable('groups');
+        $groupName = "LOWER({$groups}.{$grammar->wrap('name')})";
 
-        return $query->orderByRaw(
-            "COALESCE((SELECT {$users}.{$grammar->wrap('name')} FROM {$users} WHERE {$users}.{$grammar->wrap('id')} = {$userColumn}),"
-            ." (SELECT {$groups}.{$grammar->wrap('name')} FROM {$groups} WHERE {$groups}.{$grammar->wrap('id')} = {$groupColumn})) {$direction}"
-        );
+        foreach (array_map(null, User::orderFieldsForFormat(), User::orderExpressionsForFormat()) as [$field, $userExpression]) {
+            $groupExpression = $field === 'firstname' ? "''" : $groupName;
+            $query->orderByRaw("COALESCE((SELECT {$userExpression} FROM users WHERE users.id = {$userColumn}), (SELECT {$groupExpression} FROM {$groups} WHERE {$groups}.id = {$groupColumn})) {$direction}");
+        }
+
+        return $query;
     }
 
     public function isSortable(): bool

@@ -18,6 +18,7 @@ arch('env() is read only in config files')
 const REVIEWED_RAW_SQL = [
     'app/Rules/UniqueUserValueIgnoringCase.php: ->whereRaw(\'lower(\'.$this->column.\') = ?\', [mb_strtolower((string) $value)])',
     'app/Support/Activity/ProjectLastActivity.php: ->selectRaw("MAX({$timeColumn}) as last_activity_at")',
+    'app/Support/Query/AssigneeFilter.php: $query->orderByRaw("COALESCE((SELECT {$userExpression} FROM users WHERE users.id = {$userColumn}), (SELECT {$groupExpression} FROM {$groups} WHERE {$groups}.id = {$groupColumn})) {$direction}");',
     'app/Support/Query/AssociationSort.php: $query->orderByRaw("(SELECT {$expression} FROM {$table} WHERE {$table}.id = {$key}) {$direction}");',
     'app/Support/Query/IssueComputedSortFields.php: ->orderByRaw("({$paths} SELECT sort_paths.root_id FROM sort_paths WHERE sort_paths.id = {$key}) {$direction}")',
     'app/Support/Query/IssueComputedSortFields.php: ->orderByRaw("({$paths} SELECT sort_paths.path FROM sort_paths WHERE sort_paths.id = {$key}) asc");',

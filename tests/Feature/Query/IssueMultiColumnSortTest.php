@@ -1,10 +1,12 @@
 <?php
 
+use App\Models\Group;
 use App\Models\Issue;
 use App\Models\Member;
 use App\Models\Project;
 use App\Models\Query as SavedQuery;
 use App\Models\Role;
+use App\Models\Setting;
 use App\Models\Tracker;
 use App\Models\User;
 use Livewire\Livewire;
@@ -141,3 +143,27 @@ test('lookup columns sort by the position or name of what they point at, not the
     $component->set('sortKey', 'author_id');
     expect($component->get('issues')->pluck('id')->all())->toBe([$second->id, $first->id]);
 });
+
+test('the assignee column sorts by the user format, with groups named by their last name', function (string $format, array $expected) {
+    Setting::set('user_format', $format);
+    $project = Project::factory()->create();
+    $viewer = multiSortMember($project);
+    $zed = User::factory()->create(['firstname' => 'Zed', 'lastname' => 'Adams', 'name' => 'Zed Adams']);
+    $amy = User::factory()->create(['firstname' => 'Amy', 'lastname' => 'Young', 'name' => 'Amy Young']);
+    $group = Group::factory()->create(['name' => 'Beta']);
+    $issues = [
+        'zed' => Issue::factory()->for($project)->create(['assigned_to_id' => $zed->id]),
+        'amy' => Issue::factory()->for($project)->create(['assigned_to_id' => $amy->id]),
+        'group' => Issue::factory()->for($project)->create(['assigned_to_group_id' => $group->id]),
+    ];
+
+    $ids = Livewire::actingAs($viewer)->test('issues.index', ['project' => $project])
+        ->set('statusFilter', 'all')
+        ->call('sortBy', 'assigned_to_id')
+        ->get('issues')->pluck('id')->all();
+
+    expect($ids)->toBe(array_map(fn (string $key) => $issues[$key]->id, $expected));
+})->with([
+    'first name first' => ['firstname_lastname', ['group', 'amy', 'zed']],
+    'last name first' => ['lastname_firstname', ['zed', 'group', 'amy']],
+]);
