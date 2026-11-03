@@ -29,6 +29,7 @@ use App\Support\Query\ColumnSort;
 use App\Enums\FilterFieldType;
 use App\Support\Query\FilterableField;
 use App\Support\Query\NativeColumnFilter;
+use App\Support\Query\IssueComputedSortFields;
 use App\Support\Query\IssueFilterFieldRegistry;
 use App\Support\Query\ListQueryString;
 use App\Support\Export\ExportLimit;
@@ -121,13 +122,13 @@ new #[Layout('components.layouts.app')] class extends Component
     public const array BLOCK_COLUMNS = ['description', 'last_notes'];
 
     /**
-     * The hour columns computed from other data rather than stored on the
-     * issue: they cannot be sorted in SQL, so their headings are not
-     * sort buttons.
+     * The columns Redmine's IssueQuery gives no `sortable` statement: their
+     * headings are not sort buttons and the 2nd/3rd sort levels do not
+     * offer them.
      *
      * @var array<int, string>
      */
-    public const array COMPUTED_HOUR_COLUMNS = ['total_estimated_hours', 'estimated_remaining_hours', 'spent_hours', 'total_spent_hours', 'parent_id', 'parent_subject', 'last_updated_by', 'is_private', 'description', 'last_notes'];
+    public const array UNSORTABLE_COLUMNS = ['parent_subject', 'relations', 'attachments', 'watchers', 'description', 'last_notes'];
 
     /** The project whose issues are listed; null on the cross-project list. */
     public ?Project $project = null;
@@ -425,16 +426,19 @@ new #[Layout('components.layouts.app')] class extends Component
 
     /**
      * Columns that sort though they are not offered as filters: the issue
-     * number (Redmine's "#" column) and every custom field of this
-     * project, as Redmine's column headers do.
+     * number (Redmine's "#" column), every custom field of this project,
+     * as Redmine's column headers do, and the computed columns Redmine
+     * sorts in SQL (parent, estimates, spent time, last updater, private).
      *
      * @return Collection<string, FilterableField>
      */
     private function sortOnlyFields(): Collection
     {
         return $this->projectIssueCustomFields
+            ->toBase()
             ->mapWithKeys(fn (CustomField $field): array => ["cf_{$field->id}" => new CustomFieldFilter($field, $this->customFieldVisibleProjectIds[$field->id] ?? null)])
-            ->put('id', new NativeColumnFilter('id', '#', 'issues.id', FilterFieldType::Integer, []));
+            ->put('id', new NativeColumnFilter('id', '#', 'issues.id', FilterFieldType::Integer, []))
+            ->merge((new IssueComputedSortFields($this->scopeProjects, auth()->user(), app(AuthorizationService::class), $this->canViewTimeEntries))->fields());
     }
 
     /**
@@ -1066,16 +1070,23 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * The columns the 2nd/3rd sort levels offer: the native set plus every
-     * single-value custom field.
+     * The columns the 2nd/3rd sort levels offer: the native set less the
+     * unsortable columns (and the spent time without view_time_entries),
+     * plus every single-value custom field.
      *
      * @return array<string, string>
      */
     #[Computed]
     public function sortableColumns(): array
     {
+        $nativeColumns = array_diff_key($this->nativeColumns, array_flip(self::UNSORTABLE_COLUMNS));
+
+        if (! $this->canViewTimeEntries) {
+            unset($nativeColumns['spent_hours'], $nativeColumns['total_spent_hours']);
+        }
+
         return [
-            ...$this->nativeColumns,
+            ...$nativeColumns,
             ...$this->projectIssueCustomFields
                 ->reject(fn (CustomField $field) => $field->multiple)
                 ->mapWithKeys(fn (CustomField $field) => ["cf_{$field->id}" => $field->name])
@@ -2709,7 +2720,7 @@ new #[Layout('components.layouts.app')] class extends Component
                         </th>
                         @foreach (array_diff($this->shownColumns, self::BLOCK_COLUMNS) as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
-                                @if (in_array($columnKey, self::COMPUTED_HOUR_COLUMNS, true))
+                                @if (in_array($columnKey, self::UNSORTABLE_COLUMNS, true))
                                     {{ $this->availableColumns[$columnKey] ?? $columnKey }}
                                 @else
                                     <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">

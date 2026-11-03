@@ -16,9 +16,11 @@ arch('env() is read only in config files')
  * values go through ? bindings. A new call site fails until it is reviewed and added here.
  */
 const REVIEWED_RAW_SQL = [
-    'app/Models/User.php: $query->orderByRaw("LOWER({$expression})");',
     'app/Rules/UniqueUserValueIgnoringCase.php: ->whereRaw(\'lower(\'.$this->column.\') = ?\', [mb_strtolower((string) $value)])',
     'app/Support/Activity/ProjectLastActivity.php: ->selectRaw("MAX({$timeColumn}) as last_activity_at")',
+    'app/Support/Query/AssociationSort.php: $query->orderByRaw("(SELECT {$expression} FROM {$table} WHERE {$table}.id = {$key}) {$direction}");',
+    'app/Support/Query/IssueComputedSortFields.php: ->orderByRaw("({$paths} SELECT sort_paths.root_id FROM sort_paths WHERE sort_paths.id = {$key}) {$direction}")',
+    'app/Support/Query/IssueComputedSortFields.php: ->orderByRaw("({$paths} SELECT sort_paths.path FROM sort_paths WHERE sort_paths.id = {$key}) asc");',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::IsEmpty => $query->whereRaw("{$hours} = 0"),',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::IsNotEmpty => $query->whereRaw("{$hours} > 0"),',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::GreaterOrEqual => $query->whereRaw("{$hours} >= ?", [$first]),',

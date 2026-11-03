@@ -14,8 +14,9 @@ use Illuminate\Database\Eloquent\Builder;
  * subquery on journals, watchers or attachments, a recursive walk of the
  * issue tree, and so on (Redmine's `sql_for_<field>_field` methods). The
  * condition is supplied as a closure so each such filter does not need a
- * class of its own. These filters are never sortable: there is no single
- * column to order by.
+ * class of its own. Such a filter sorts only when it is given a $sorter
+ * (Redmine's QueryColumn `sortable:` SQL for a computed column, such as a
+ * subtree total); otherwise there is no single column to order by.
  */
 final class CallbackFilter implements FilterableField
 {
@@ -23,6 +24,7 @@ final class CallbackFilter implements FilterableField
      * @param  array<int, FilterOperator>  $operators
      * @param  Closure(Builder<*>, FilterOperator, array<int, mixed>): Builder<*>  $applier
      * @param  ?Closure(): array<int|string, string>  $optionsResolver
+     * @param  ?Closure(Builder<*>, string): Builder<*>  $sorter  orders the query in the given direction ('asc' or 'desc')
      */
     public function __construct(
         private readonly string $key,
@@ -31,6 +33,7 @@ final class CallbackFilter implements FilterableField
         private readonly array $operators,
         private readonly Closure $applier,
         private readonly ?Closure $optionsResolver = null,
+        private readonly ?Closure $sorter = null,
     ) {}
 
     public function key(): string
@@ -65,11 +68,11 @@ final class CallbackFilter implements FilterableField
 
     public function applySort(Builder $query, string $direction): Builder
     {
-        return $query;
+        return $this->sorter ? ($this->sorter)($query, $direction === 'desc' ? 'desc' : 'asc') : $query;
     }
 
     public function isSortable(): bool
     {
-        return false;
+        return $this->sorter !== null;
     }
 }
