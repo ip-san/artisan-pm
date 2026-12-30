@@ -37,5 +37,6 @@ parameters:
                 - app/Concerns/ManagesPrincipalMemberships.php
                 - app/Concerns/ManagesSavedQueries.php
                 - app/Concerns/ReordersColumns.php
+                - app/Concerns/SearchesProjects.php
                 - app/Concerns/SelectsPageSize.php
                 - app/Concerns/UsesSavedIssueQueriesForFiltering.php

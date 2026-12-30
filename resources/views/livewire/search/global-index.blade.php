@@ -1,12 +1,8 @@
 <?php
 
-use App\Enums\AttachmentSearchMode;
+use App\Concerns\SearchesProjects;
 use App\Models\Issue;
 use App\Models\Project;
-use App\Services\SearchService;
-use App\Support\Pagination\PageSize;
-use App\Support\Search\SearchResult;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
@@ -24,22 +20,8 @@ use Livewire\WithPagination;
  */
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use SearchesProjects;
     use WithPagination;
-
-    #[Url]
-    public string $query = '';
-
-    #[Url]
-    public bool $allWords = true;
-
-    #[Url]
-    public bool $titlesOnly = false;
-
-    #[Url]
-    public bool $openIssuesOnly = false;
-
-    #[Url]
-    public string $attachments = '0';
 
     #[Url]
     public bool $myProjectsOnly = false;
@@ -99,58 +81,6 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @return Collection<int, SearchResult>
-     */
-    #[Computed]
-    public function results(): Collection
-    {
-        return app(SearchService::class)->searchAcrossProjects(
-            $this->searchableProjects,
-            auth()->user(),
-            $this->query,
-            allWords: $this->allWords,
-            titlesOnly: $this->titlesOnly,
-            openIssuesOnly: $this->openIssuesOnly,
-            attachments: AttachmentSearchMode::tryFrom($this->attachments) ?? AttachmentSearchMode::Exclude,
-        );
-    }
-
-    /**
-     * One page of results() at Redmine's search_results_per_page.
-     *
-     * @return LengthAwarePaginator<int, SearchResult>
-     */
-    #[Computed]
-    public function pagedResults(): LengthAwarePaginator
-    {
-        $perPage = PageSize::searchResults();
-
-        return new LengthAwarePaginator(
-            $this->results->forPage($this->getPage(), $perPage)->values(),
-            $this->results->count(),
-            $perPage,
-            $this->getPage(),
-            ['path' => request()->url(), 'pageName' => 'page'],
-        );
-    }
-
-    /**
-     * Any change to the query or a search option starts over at page 1.
-     */
-    public function updated(): void
-    {
-        $this->resetPage();
-    }
-
-    public function search(): void
-    {
-        $this->resetPage();
-        $this->jumpToIssueIfIdQuery();
-
-        unset($this->results);
-    }
-
-    /**
      * "#123" (or a bare "123") jumps straight to that issue instead of
      * running a text search — matches search.index's own shortcut, but
      * issue ids are globally unique here so no project scoping is needed
@@ -169,22 +99,6 @@ new #[Layout('components.layouts.app')] class extends Component
         }
 
         $this->redirect(route('issues.show', [$issue->project, $issue]), navigate: true);
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function typeLabels(): array
-    {
-        return [
-            'issue' => __('課題'),
-            'wiki-page' => 'Wiki',
-            'news' => __('お知らせ'),
-            'document' => __('文書'),
-            'message' => __('フォーラム'),
-            'changeset' => __('リポジトリ'),
-            'project' => __('プロジェクト'),
-        ];
     }
 }; ?>
 
