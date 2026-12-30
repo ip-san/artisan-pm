@@ -20,8 +20,6 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Version;
 use App\Services\SearchService;
-use App\Support\Authorization\AuthorizationService;
-use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
@@ -46,22 +44,8 @@ final class IssueExtraFilterFields
     /** @var array<string, Collection<int, int>> */
     private array $projectIdsByPermission = [];
 
-    /** @var ?Collection<int, Project> */
-    private ?Collection $resolvedScopeProjects = null;
-
     /** @var ?array<int, string> */
     private ?array $visibleProjectOptions = null;
-
-    /**
-     * @param  Closure(): Collection<int, Project>  $scopeProjects  the projects whose issues the list covers, resolved only when a filter needs them
-     * @param  ?Project  $listProject  the project whose list it is, null for the cross-project list
-     */
-    public function __construct(
-        private readonly Closure $scopeProjects,
-        private readonly ?User $viewer,
-        private readonly AuthorizationService $authorization,
-        private readonly ?Project $listProject = null,
-    ) {}
 
     /**
      * @return array<int, FilterableField>

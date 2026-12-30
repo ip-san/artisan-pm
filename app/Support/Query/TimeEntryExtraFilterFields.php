@@ -14,10 +14,8 @@ use App\Models\Issue;
 use App\Models\IssueStatus;
 use App\Models\Project;
 use App\Models\User;
-use App\Support\Authorization\AuthorizationService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
 
 /**
  * The time entry filters beyond the entry's own columns, after Redmine
@@ -37,20 +35,6 @@ use Illuminate\Support\Collection;
 final class TimeEntryExtraFilterFields
 {
     use BuildsQueryFilterConditions;
-
-    /** @var ?Collection<int, Project> */
-    private ?Collection $resolvedScopeProjects = null;
-
-    /**
-     * @param  Closure(): Collection<int, Project>  $scopeProjects  the projects whose entries the list covers, resolved only when a filter needs them
-     * @param  ?Project  $listProject  the project whose list it is, null for the cross-project list
-     */
-    public function __construct(
-        private readonly Closure $scopeProjects,
-        private readonly ?User $viewer,
-        private readonly AuthorizationService $authorization,
-        private readonly ?Project $listProject = null,
-    ) {}
 
     /**
      * @return array<int, FilterableField>

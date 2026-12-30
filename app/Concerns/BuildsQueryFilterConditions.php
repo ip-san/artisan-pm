@@ -12,6 +12,8 @@ use App\Models\Group;
 use App\Models\Member;
 use App\Models\Project;
 use App\Models\Role;
+use App\Models\User;
+use App\Support\Authorization\AuthorizationService;
 use App\Support\Query\CallbackFilter;
 use App\Support\Query\CustomFieldFilter;
 use App\Support\Query\FilterableField;
@@ -26,14 +28,26 @@ use Illuminate\Support\Collection;
  * columns (IssueExtraFilterFields, TimeEntryExtraFilterFields): Redmine's
  * text, tree, group and role conditions and the "which groups may the
  * viewer see" rule, and the filters both sets offer in the same form.
- * The using class provides $viewer (?User), $authorization
- * (AuthorizationService), $listProject (?Project), $scopeProjects
- * (Closure(): Collection<int, Project>) and $resolvedScopeProjects.
+ * A set is built for one list and one viewer.
  */
 trait BuildsQueryFilterConditions
 {
+    /** @var ?Collection<int, Project> */
+    private ?Collection $resolvedScopeProjects = null;
+
     /** @var ?array<int, string> */
     private ?array $visibleGroupOptions = null;
+
+    /**
+     * @param  Closure(): Collection<int, Project>  $scopeProjects  the projects the list covers, resolved only when a filter needs them
+     * @param  ?Project  $listProject  the project whose list it is, null for the cross-project list
+     */
+    public function __construct(
+        private readonly Closure $scopeProjects,
+        private readonly ?User $viewer,
+        private readonly AuthorizationService $authorization,
+        private readonly ?Project $listProject = null,
+    ) {}
 
     /**
      * Redmine's sql_for_assigned_to_role_field / sql_for_author_role_field.
