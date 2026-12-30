@@ -283,27 +283,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 <p class="mt-1 text-sm text-neutral-900">{{ $this->members->firstWhere('id', $editingMemberId)?->group?->name }}</p>
             </div>
         @else
-            <div class="relative">
-                <label class="block text-sm font-medium text-neutral-700">{{ __('ユーザー') }}</label>
-                <input type="text" wire:model.live.debounce.300ms="userSearch" @disabled($editingMemberId !== null)
-                    placeholder="{{ __('名前またはメールアドレスで検索') }}" autocomplete="off"
-                    class="mt-1 block w-full rounded-md border-neutral-300 shadow-sm sm:text-sm">
-                @if ($showUserDropdown)
-                    <ul class="absolute z-10 mt-1 w-full rounded-md border border-neutral-200 bg-surface shadow-lg">
-                        @forelse ($this->userCandidates as $candidate)
-                            <li wire:key="user-candidate-{{ $candidate->id }}">
-                                <button type="button" wire:click="selectUser({{ $candidate->id }})"
-                                    class="block w-full px-3 py-2 text-left text-sm text-neutral-700 hover:bg-neutral-50">
-                                    {{ $candidate->displayName() }} ({{ $candidate->email }})
-                                </button>
-                            </li>
-                        @empty
-                            <li class="px-3 py-2 text-sm text-neutral-500">{{ __('該当するユーザーがいません。') }}</li>
-                        @endforelse
-                    </ul>
-                @endif
-                @error('selectedUserId') <p class="mt-1 text-sm text-danger-bolder">{{ $message }}</p> @enderror
-            </div>
+            <x-user-picker :show-dropdown="$showUserDropdown" :candidates="$showUserDropdown ? $this->userCandidates : collect()" :disabled="$editingMemberId !== null" />
         @endif
 
         <div>
