@@ -626,20 +626,13 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $customByGroup = $this->customFieldTotalsByGroup($keyExpression('issues.'));
 
-        return $this->filteredIssuesQuery()
+        $rows = $this->filteredIssuesQuery()
             ->reorder()
             ->selectRaw($keyExpression('').' as group_key, COUNT(*) as total, COALESCE(SUM(estimated_hours), 0) as estimated, '.self::REMAINING_SUM.' as remaining')
             ->groupByRaw($keyExpression(''))
-            ->get()
-            ->mapWithKeys(fn ($row) => [
-                $resolveLabel($row->group_key) => [
-                    'count' => (int) $row->total,
-                    'estimated' => (float) $row->estimated,
-                    'spent' => (float) ($spentByGroup[$row->group_key] ?? 0),
-                    'remaining' => (float) $row->remaining,
-                    'custom' => array_map(fn (array $sums) => (float) ($sums[$row->group_key] ?? 0), $customByGroup),
-                ],
-            ]);
+            ->get();
+
+        return $this->labelledGroupTotals($rows, $resolveLabel, $spentByGroup, $customByGroup);
     }
 
     /**
@@ -689,21 +682,36 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $customByGroup = $this->customFieldTotalsByGroup("custom_field_values.{$storageColumn}", fn (Builder $query) => $query->leftJoin('custom_field_values', $joinValueForField));
 
-        return $this->filteredIssuesQuery()
+        $rows = $this->filteredIssuesQuery()
             ->reorder()
             ->leftJoin('custom_field_values', $joinValueForField)
             ->selectRaw("custom_field_values.{$storageColumn} as group_key, COUNT(*) as total, COALESCE(SUM(issues.estimated_hours), 0) as estimated, ".self::REMAINING_SUM.' as remaining')
             ->groupBy("custom_field_values.{$storageColumn}")
-            ->get()
-            ->mapWithKeys(fn ($row) => [
-                $resolveLabel($row->group_key) => [
-                    'count' => (int) $row->total,
-                    'estimated' => (float) $row->estimated,
-                    'spent' => (float) ($spentByGroup[$row->group_key] ?? 0),
-                    'remaining' => (float) $row->remaining,
-                    'custom' => array_map(fn (array $sums) => (float) ($sums[$row->group_key] ?? 0), $customByGroup),
-                ],
-            ]);
+            ->get();
+
+        return $this->labelledGroupTotals($rows, $resolveLabel, $spentByGroup, $customByGroup);
+    }
+
+    /**
+     * The per-group sums keyed by the group's label.
+     *
+     * @param  Collection<int, Issue>  $rows  one per group: group_key, total, estimated, remaining
+     * @param  \Closure(mixed): string  $resolveLabel  the label of a group key
+     * @param  Collection<array-key, mixed>  $spentByGroup  hours spent, by group key
+     * @param  array<int, array<string, float>>  $customByGroup  per totalled custom field id, its sums by group key
+     * @return Collection<string, array{count: int, estimated: float, spent: float, remaining: float, custom: array<int, float>}>
+     */
+    private function labelledGroupTotals(Collection $rows, \Closure $resolveLabel, Collection $spentByGroup, array $customByGroup): Collection
+    {
+        return $rows->mapWithKeys(fn ($row) => [
+            $resolveLabel($row->group_key) => [
+                'count' => (int) $row->total,
+                'estimated' => (float) $row->estimated,
+                'spent' => (float) ($spentByGroup[$row->group_key] ?? 0),
+                'remaining' => (float) $row->remaining,
+                'custom' => array_map(fn (array $sums) => (float) ($sums[$row->group_key] ?? 0), $customByGroup),
+            ],
+        ]);
     }
 
     /**
