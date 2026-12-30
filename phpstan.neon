@@ -35,6 +35,7 @@ parameters:
                 - app/Concerns/DescribesAttachments.php
                 - app/Concerns/DrawsGanttChart.php
                 - app/Concerns/DrawsMonthCalendar.php
+                - app/Concerns/ListsProjectColumns.php
                 - app/Concerns/ListsTimeEntries.php
                 - app/Concerns/ManagesPrincipalMemberships.php
                 - app/Concerns/ManagesSavedQueries.php

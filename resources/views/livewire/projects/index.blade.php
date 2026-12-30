@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\InteractsWithQueryFilters;
+use App\Concerns\ListsProjectColumns;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\ReordersColumns;
 use App\Concerns\SelectsPageSize;
@@ -16,7 +17,6 @@ use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
 use App\Support\Format\DateTimes;
 use App\Support\Markdown\WikiMarkdownRenderer;
-use App\Support\Query\ColumnSort;
 use App\Support\Query\DefaultProjectQuery;
 use App\Support\Query\ProjectFilterFieldRegistry;
 use App\Support\Query\QueryFilterEngine;
@@ -46,6 +46,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 new #[Layout('components.layouts.app')] class extends Component
 {
     use InteractsWithQueryFilters;
+    use ListsProjectColumns;
     use ManagesSavedQueries;
     use ReordersColumns;
     use SelectsPageSize;
@@ -59,16 +60,6 @@ new #[Layout('components.layouts.app')] class extends Component
 
     #[Url]
     public string $statusFilter = 'all';
-
-    /** @var array<int, string> */
-    #[Url]
-    public array $columns = [];
-
-    #[Url]
-    public ?string $sortKey = null;
-
-    #[Url]
-    public string $sortDirection = 'asc';
 
     /**
      * `board` or `list`; null means the site default.
@@ -134,29 +125,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public function engine(): QueryFilterEngine
     {
         return new QueryFilterEngine(ProjectFilterFieldRegistry::forViewer(auth()->user(), $this->visibleProjectIds));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    #[Computed]
-    public function availableColumns(): array
-    {
-        return ProjectFilterFieldRegistry::columns(auth()->user());
-    }
-
-    /**
-     * The chosen columns that exist, in the chosen order; the defaults when
-     * none of them do.
-     *
-     * @return array<int, string>
-     */
-    #[Computed]
-    public function visibleColumns(): array
-    {
-        $chosen = array_values(array_filter($this->columns, fn ($key) => is_string($key) && array_key_exists($key, $this->availableColumns)));
-
-        return $chosen === [] ? ProjectFilterFieldRegistry::defaultColumns() : array_values(array_unique($chosen));
     }
 
     #[Computed]
@@ -327,28 +295,6 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $this->resetPage();
         unset($this->projects, $this->isFiltering);
-    }
-
-    public function sortBy(string $key): void
-    {
-        if (! ProjectFilterFieldRegistry::isSortable($key, $this->availableColumns)) {
-            return;
-        }
-
-        $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::PROJECT_DESCENDING_FIRST);
-        $this->sortKey = $key;
-
-        $this->resetPage();
-    }
-
-    /**
-     * Back to the tree: drops the sort (filters stay).
-     */
-    public function clearSort(): void
-    {
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-        $this->resetPage();
     }
 
     /**

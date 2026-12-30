@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\InteractsWithQueryFilters;
+use App\Concerns\ListsProjectColumns;
 use App\Concerns\ReordersColumns;
 use App\Concerns\SelectsPageSize;
 use App\Enums\FilterOperator;
@@ -14,7 +15,6 @@ use App\Models\Setting;
 use App\Support\Activity\ProjectLastActivity;
 use App\Support\Auth\RequiresPasswordConfirmation;
 use App\Support\Format\DateTimes;
-use App\Support\Query\ColumnSort;
 use App\Support\Query\ProjectFilterFieldRegistry;
 use App\Support\Query\QueryFilterEngine;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -23,7 +23,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
-use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
 
@@ -46,20 +45,11 @@ use Livewire\WithPagination;
 new #[Layout('components.layouts.app')] class extends Component
 {
     use InteractsWithQueryFilters;
+    use ListsProjectColumns;
     use ReordersColumns;
     use RequiresPasswordConfirmation;
     use SelectsPageSize;
     use WithPagination;
-
-    /** @var array<int, string> */
-    #[Url]
-    public array $columns = [];
-
-    #[Url]
-    public ?string $sortKey = null;
-
-    #[Url]
-    public string $sortDirection = 'asc';
 
     /** @var array<int, string> */
     public array $selected = [];
@@ -91,26 +81,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public function engine(): QueryFilterEngine
     {
         return new QueryFilterEngine(ProjectFilterFieldRegistry::forViewer(auth()->user(), Project::query()->pluck('id')));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    #[Computed]
-    public function availableColumns(): array
-    {
-        return ProjectFilterFieldRegistry::columns(auth()->user());
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    #[Computed]
-    public function visibleColumns(): array
-    {
-        $chosen = array_values(array_filter($this->columns, fn ($key) => is_string($key) && array_key_exists($key, $this->availableColumns)));
-
-        return $chosen === [] ? ProjectFilterFieldRegistry::defaultColumns() : array_values(array_unique($chosen));
     }
 
     /**
@@ -162,25 +132,6 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $this->resetPage();
         $this->finishAction();
-    }
-
-    public function sortBy(string $key): void
-    {
-        if (! ProjectFilterFieldRegistry::isSortable($key, $this->availableColumns)) {
-            return;
-        }
-
-        $this->sortDirection = ColumnSort::direction($this->sortKey, $this->sortDirection, $key, ColumnSort::PROJECT_DESCENDING_FIRST);
-        $this->sortKey = $key;
-
-        $this->resetPage();
-    }
-
-    public function clearSort(): void
-    {
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-        $this->resetPage();
     }
 
     /**
