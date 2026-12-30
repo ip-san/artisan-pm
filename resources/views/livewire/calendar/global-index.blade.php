@@ -1,18 +1,14 @@
 <?php
 
+use App\Concerns\DrawsMonthCalendar;
 use App\Concerns\InteractsWithQueryFilters;
 use App\Concerns\UsesSavedIssueQueriesForFiltering;
-use App\Models\Issue;
 use App\Models\Project;
-use App\Models\Setting;
-use App\Models\Version;
 use App\Support\Query\IssueFilterFieldRegistry;
 use App\Support\Query\QueryFilterEngine;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
-use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Illuminate\Support\Facades\Gate;
 
@@ -26,26 +22,25 @@ use Illuminate\Support\Facades\Gate;
  */
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DrawsMonthCalendar;
     use InteractsWithQueryFilters;
     use UsesSavedIssueQueriesForFiltering;
-
-    #[Url]
-    public int $year = 0;
-
-    #[Url]
-    public int $month = 0;
 
     protected function queryScopeProject(): ?Project
     {
         return null;
     }
 
+    protected function calendarProjects(): Collection
+    {
+        return $this->visibleProjects;
+    }
+
     public function mount(): void
     {
         $this->authorize('viewCalendarGlobally');
 
-        $this->year = $this->year ?: \App\Support\Format\DateTimes::today()->year;
-        $this->month = $this->month ?: \App\Support\Format\DateTimes::today()->month;
+        $this->defaultToCurrentMonth();
 
         // Redmine's calendar?query_id=: opens on a saved issue query.
         if (request()->filled('query_id')) {
@@ -69,129 +64,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public function engine(): QueryFilterEngine
     {
         return new QueryFilterEngine(IssueFilterFieldRegistry::forProjects($this->visibleProjects));
-    }
-
-    /**
-     * Matches Redmine's Setting.start_of_week: 0/1/6 (Sun/Mon/Sat, Carbon's
-     * own day-of-week constants), defaulting to Sunday — this app has no
-     * locale system to fall back to Redmine's language-based default, so
-     * the prior hardcoded Sunday behavior is kept as the default here.
-     */
-    #[Computed]
-    public function startOfWeek(): int
-    {
-        return Setting::get('start_of_week', Carbon::SUNDAY);
-    }
-
-    /**
-     * The header row's day labels, rotated to start on the same day as
-     * the grid itself.
-     *
-     * @return array<int, string>
-     */
-    #[Computed]
-    public function weekdayLabels(): array
-    {
-        $labels = array_map(fn (int $day): string => \App\Support\Locale\SupportedLocales::weekdayName($day), [7, 1, 2, 3, 4, 5, 6]);
-
-        return [...array_slice($labels, $this->startOfWeek), ...array_slice($labels, 0, $this->startOfWeek)];
-    }
-
-    /**
-     * @return array<int, array<int, array{date: Carbon, entries: Collection<int, array{issue: Issue, marker: string}>, isCurrentMonth: bool}>>
-     */
-    #[Computed]
-    public function weeks(): array
-    {
-        $firstOfMonth = Carbon::create($this->year, $this->month, 1);
-        $gridStart = $firstOfMonth->copy()->startOfWeek($this->startOfWeek);
-        $gridEnd = $firstOfMonth->copy()->endOfMonth()->endOfWeek(($this->startOfWeek + 6) % 7);
-
-        $entriesByDate = $this->issueEntriesBetween($gridStart, $gridEnd);
-
-        $weeks = [];
-        $cursor = $gridStart->copy();
-
-        while ($cursor->lte($gridEnd)) {
-            $week = [];
-
-            for ($i = 0; $i < 7; $i++) {
-                $week[] = [
-                    'date' => $cursor->copy(),
-                    'entries' => $entriesByDate->get($cursor->toDateString(), collect()),
-                    'isCurrentMonth' => $cursor->month === $this->month,
-                ];
-                $cursor->addDay();
-            }
-
-            $weeks[] = $week;
-        }
-
-        return $weeks;
-    }
-
-    /**
-     * @return Collection<string, Collection<int, array{issue: Issue, marker: string}>>
-     */
-    private function issueEntriesBetween(Carbon $from, Carbon $to): Collection
-    {
-        $range = [$from->toDateString(), $to->toDateString()];
-
-        $query = Issue::query()
-            ->visibleToAcrossProjects(auth()->user(), $this->visibleProjects)
-            ->where(fn ($query) => $query
-                ->whereBetween('start_date', $range)
-                ->orWhereBetween('due_date', $range))
-            ->with(['project', 'tracker', 'status']);
-
-        $issues = $this->engine->applyFilters($query, $this->builtFilters())->get();
-
-        $inRange = fn (?string $date) => $date !== null && $date >= $range[0] && $date <= $range[1];
-        $entries = collect();
-
-        foreach ($issues as $issue) {
-            $start = $issue->start_date?->toDateString();
-            $due = $issue->due_date?->toDateString();
-
-            if ($inRange($start)) {
-                $entries->push(['date' => $start, 'issue' => $issue, 'version' => null, 'marker' => $start === $due ? 'both' : 'start']);
-            }
-
-            if ($inRange($due) && $due !== $start) {
-                $entries->push(['date' => $due, 'issue' => $issue, 'version' => null, 'marker' => 'due']);
-            }
-        }
-
-        // Versions of every project the viewer can view issues in (the same
-        // set the issues above come from), on their due date.
-        $versions = Version::query()
-            ->whereIn('project_id', $this->visibleProjects->pluck('id'))
-            ->whereBetween('due_date', $range)
-            ->with('project')
-            ->orderBy('name')
-            ->get();
-
-        foreach ($versions as $version) {
-            $entries->push(['date' => $version->due_date->toDateString(), 'issue' => null, 'version' => $version, 'marker' => 'version']);
-        }
-
-        return $entries->groupBy('date');
-    }
-
-    public function previousMonth(): void
-    {
-        $date = Carbon::create($this->year, $this->month, 1)->subMonthNoOverflow();
-        $this->year = $date->year;
-        $this->month = $date->month;
-        unset($this->weeks);
-    }
-
-    public function nextMonth(): void
-    {
-        $date = Carbon::create($this->year, $this->month, 1)->addMonthNoOverflow();
-        $this->year = $date->year;
-        $this->month = $date->month;
-        unset($this->weeks);
     }
 
     public function applyFilters(): void
