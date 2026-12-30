@@ -197,15 +197,7 @@ new #[Layout('components.layouts.app')] class extends Component
         <p class="mb-4 rounded-md border border-danger-subtler bg-danger-subtlest px-4 py-2 text-sm text-danger-bolder" role="alert">{{ $message }}</p>
     @enderror
 
-    <div class="mb-4 rounded-md border border-neutral-200 bg-surface p-4">
-        <x-query-filter-builder :engine="$this->engine" :active-filter-keys="$activeFilterKeys" :filter-operators="$filterOperators" />
-
-        <div class="mt-3">
-            <button wire:click="applyFilters" class="btn btn-primary">
-                {{ __('絞り込み適用') }}
-            </button>
-        </div>
-    </div>
+    <x-query-filter-panel :engine="$this->engine" :active-filter-keys="$activeFilterKeys" :filter-operators="$filterOperators" />
 
     <x-saved-query-bar data-gantt-saved-queries
         :saved-queries="$this->savedQueries"
