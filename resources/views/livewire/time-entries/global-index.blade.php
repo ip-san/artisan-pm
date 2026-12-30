@@ -39,22 +39,6 @@ new #[Layout('components.layouts.app')] class extends Component
     use SelectsPageSize;
     use WithPagination;
 
-    /**
-     * @var array<string, string>
-     */
-    public const array DISPLAY_COLUMNS = [
-        'project_id' => 'プロジェクト',
-        'spent_on' => '日付',
-        'created_at' => '作成日',
-        'tweek' => '週',
-        'author_id' => '作成者',
-        'user_id' => 'ユーザー',
-        'activity_id' => '作業分類',
-        'issue_id' => '課題',
-        'comments' => 'コメント',
-        'hours' => '時間',
-    ];
-
     #[Url]
     public ?string $sortKey = 'spent_on';
 

@@ -38,26 +38,6 @@ new #[Layout('components.layouts.app')] class extends Component
     use WithPagination;
     use ReordersColumns;
 
-    /**
-     * Columns selectable for display/CSV export — mirrors issues.index's
-     * own DISPLAY_COLUMNS (Redmine's TimeEntryQuery columns). Which of
-     * them sort, and how, is ListsTimeEntries::isSortableColumn().
-     *
-     * @var array<string, string>
-     */
-    public const DISPLAY_COLUMNS = [
-        'project_id' => 'プロジェクト',
-        'spent_on' => '日付',
-        'created_at' => '作成日',
-        'tweek' => '週',
-        'author_id' => '作成者',
-        'user_id' => 'ユーザー',
-        'activity_id' => '作業分類',
-        'issue_id' => '課題',
-        'comments' => 'コメント',
-        'hours' => '時間',
-    ];
-
     public Project $project;
 
     #[Url]

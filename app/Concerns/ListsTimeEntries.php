@@ -61,7 +61,7 @@ trait ListsTimeEntries
     }
 
     /**
-     * Translated header labels for DISPLAY_COLUMNS (constants can't call __()).
+     * The translated header labels of the time entry columns.
      *
      * @return array<string, string>
      */
