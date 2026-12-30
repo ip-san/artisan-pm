@@ -307,16 +307,7 @@ new #[Layout('components.layouts.app')] class extends Component
                             @endcan
                         </span>
                     </div>
-                    @can('update', $topic)
-                        <div class="mt-1 flex items-center gap-2">
-                            <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                            <button wire:click="updateAttachmentDescription({{ $topic->id }}, {{ $media->id }})"
-                                class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                        </div>
-                    @elseif ($media->getCustomProperty('description'))
-                        <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                    @endcan
+                    <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $topic)" :save-action="'updateAttachmentDescription('.$topic->id.', '.$media->id.')'" />
                 </li>
             @endforeach
         </ul>
@@ -352,16 +343,7 @@ new #[Layout('components.layouts.app')] class extends Component
                                         @endcan
                                     </span>
                                 </div>
-                                @can('update', $reply)
-                                    <div class="mt-1 flex items-center gap-2">
-                                        <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                            class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                                        <button wire:click="updateAttachmentDescription({{ $reply->id }}, {{ $media->id }})"
-                                            class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                                    </div>
-                                @elseif ($media->getCustomProperty('description'))
-                                    <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                                @endcan
+                                <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $reply)" :save-action="'updateAttachmentDescription('.$reply->id.', '.$media->id.')'" />
                             </li>
                         @endforeach
                     </ul>

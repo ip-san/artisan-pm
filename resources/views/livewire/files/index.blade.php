@@ -211,16 +211,7 @@ new #[Layout('components.layouts.app')] class extends Component
 <x-attachment-preview-link :media="$media" />
                             </span>
                         </div>
-                        @if ($this->canManage)
-                            <div class="mt-1 flex items-center gap-2">
-                                <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                    class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                                <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                                    class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                            </div>
-                        @elseif ($media->getCustomProperty('description'))
-                            <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                        @endif
+                        <x-attachment-description :media="$media" :editable="$this->canManage" />
                     </li>
                 @empty
                     <li class="px-4 py-3 text-sm text-neutral-500">{{ __('ファイルはありません。') }}</li>
@@ -253,16 +244,7 @@ new #[Layout('components.layouts.app')] class extends Component
 <x-attachment-preview-link :media="$media" />
                             </span>
                         </div>
-                        @if ($this->canManage)
-                            <div class="mt-1 flex items-center gap-2">
-                                <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                    class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                                <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                                    class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                            </div>
-                        @elseif ($media->getCustomProperty('description'))
-                            <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                        @endif
+                        <x-attachment-description :media="$media" :editable="$this->canManage" />
                     </li>
                 @empty
                     <li class="px-4 py-3 text-sm text-neutral-500">{{ __('ファイルはありません。') }}</li>
