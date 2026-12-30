@@ -40,15 +40,6 @@ new #[Layout('components.layouts.app')] class extends Component
     use SelectsPageSize;
     use WithPagination;
 
-    #[Url]
-    public ?string $sortKey = 'spent_on';
-
-    #[Url]
-    public string $sortDirection = 'desc';
-
-    #[Url]
-    public ?string $groupBy = null;
-
     /** @var array<int, string> */
     #[Url]
     public array $columns = ['project_id', 'spent_on', 'user_id', 'activity_id', 'issue_id', 'hours'];

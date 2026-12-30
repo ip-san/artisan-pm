@@ -19,15 +19,16 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Url;
 
 /**
  * The list side shared by a project's time entry list and the
  * cross-project one (Redmine's TimelogController#index): the filtered and
  * sorted entries, their grouping and totals, the selectable columns and
- * each cell's text, and what a saved query stores. The component provides
- * the projects the list covers (timeEntryListProjects()), how the hours
- * cell reads (hoursCell()), the $columns/$groupBy/$sortKey/$sortDirection
- * state and the computed engine(); it uses InteractsWithQueryFilters and
+ * each cell's text, the sort and grouping state, and what a saved query
+ * stores. The component provides the projects the list covers
+ * (timeEntryListProjects()), how the hours cell reads (hoursCell()), its
+ * $columns and the computed engine(); it uses InteractsWithQueryFilters and
  * ManagesSavedQueries.
  */
 trait ListsTimeEntries
@@ -39,6 +40,15 @@ trait ListsTimeEntries
      * @var array<int, string>
      */
     public const array UNSORTABLE_COLUMNS = ['comments'];
+
+    #[Url]
+    public ?string $sortKey = 'spent_on';
+
+    #[Url]
+    public string $sortDirection = 'desc';
+
+    #[Url]
+    public ?string $groupBy = null;
 
     /** @var array<int, bool> issue id => whether the viewer may see it */
     private array $issueVisibility = [];

@@ -44,15 +44,6 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public Project $project;
 
-    #[Url]
-    public ?string $sortKey = 'spent_on';
-
-    #[Url]
-    public string $sortDirection = 'desc';
-
-    #[Url]
-    public ?string $groupBy = null;
-
     /** @var array<int, string> */
     #[Url]
     public array $columns = ['spent_on', 'user_id', 'activity_id', 'issue_id', 'comments', 'hours'];
