@@ -14,7 +14,6 @@ use App\Support\Issues\SubprojectScope;
 use App\Support\Auth\RequiresPasswordConfirmation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Number;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;

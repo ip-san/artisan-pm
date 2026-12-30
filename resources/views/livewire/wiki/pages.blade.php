@@ -8,7 +8,6 @@ use App\Support\Wiki\WikiExportFilename;
 use App\Support\Wiki\WikiHtmlExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
