@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Concerns\ImportsCsvRows;
-use App\Enums\ImportStatus;
 use App\Enums\UserStatus;
 use App\Models\AuthSource;
 use App\Models\CustomField;
@@ -78,12 +77,7 @@ final class ImportUsersJob implements ShouldQueue
             $this->import->increment('processed_rows');
         }
 
-        $this->import->update([
-            'status' => ImportStatus::Completed,
-            'imported_count' => $imported,
-            'failed_count' => count($errors),
-            'errors' => $errors,
-        ]);
+        $this->completeImport($imported, $errors);
     }
 
     /**

@@ -77,6 +77,22 @@ trait ImportsCsvRows
         return $value === null ? null : trim((string) $value);
     }
 
+    /**
+     * Marks the import as completed with its outcome: how many rows were
+     * imported, and the error of each row that was not.
+     *
+     * @param  list<array{row: int, message: string}>  $errors
+     */
+    private function completeImport(int $imported, array $errors): void
+    {
+        $this->import->update([
+            'status' => ImportStatus::Completed,
+            'imported_count' => $imported,
+            'failed_count' => count($errors),
+            'errors' => $errors,
+        ]);
+    }
+
     public function failed(Throwable $e): void
     {
         $this->import->update(['status' => ImportStatus::Failed]);

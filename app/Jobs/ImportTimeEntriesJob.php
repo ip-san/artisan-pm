@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Concerns\ImportsCsvRows;
-use App\Enums\ImportStatus;
 use App\Models\Enumeration;
 use App\Models\Issue;
 use App\Models\TimeEntryImport;
@@ -71,12 +70,7 @@ final class ImportTimeEntriesJob implements ShouldQueue
             $this->import->increment('processed_rows');
         }
 
-        $this->import->update([
-            'status' => ImportStatus::Completed,
-            'imported_count' => $imported,
-            'failed_count' => count($errors),
-            'errors' => $errors,
-        ]);
+        $this->completeImport($imported, $errors);
     }
 
     /**
