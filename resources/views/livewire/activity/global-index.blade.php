@@ -1,16 +1,13 @@
 <?php
 
+use App\Concerns\BrowsesActivity;
 use App\Models\Project;
-use App\Models\Setting;
 use App\Models\User;
-use App\Support\Activity\ActivityProviderRegistry;
 use App\Support\Activity\CrossProjectEntries;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use App\Support\Activity\OffByDefault;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
-use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Illuminate\Support\Facades\Gate;
 
@@ -25,59 +22,11 @@ use Illuminate\Support\Facades\Gate;
  */
 new #[Layout('components.layouts.app')] class extends Component
 {
-    #[Url]
-    public string $from = '';
-
-    #[Url]
-    public string $to = '';
-
-    /** @var array<int, string> */
-    #[Url]
-    public array $activeTypes = [];
-
-    #[Url]
-    public ?int $userId = null;
+    use BrowsesActivity;
 
     public function mount(): void
     {
-        if ($this->from === '') {
-            $this->from = \App\Support\Format\DateTimes::today()->subDays(Setting::get('activity_days_default', 10))->toDateString();
-        }
-
-        if ($this->to === '') {
-            $this->to = \App\Support\Format\DateTimes::today()->toDateString();
-        }
-
-        // A resolved author 404s here, matching Redmine finding @author
-        // before building the event scope.
-        $this->author;
-
-        if ($this->activeTypes === [] && $this->userId !== null) {
-            // An author filter (user_id) shows every event type — Redmine's
-            // `@author.nil? ? ... : @activity.scope = :all`.
-            $this->activeTypes = $this->providers->map->type()->values()->all();
-        } elseif ($this->activeTypes === []) {
-            // The types the user last applied (Redmine's activity_scope), if
-            // any of them still exist; otherwise everything not off by default.
-            $remembered = array_values(array_intersect((array) auth()->user()?->preference('activity_scope'), $this->providers->map->type()->all()));
-
-            $this->activeTypes = $remembered !== []
-                ? $remembered
-                : $this->providers->reject(fn ($provider) => $provider instanceof OffByDefault)->map->type()->values()->all();
-        }
-    }
-
-    /**
-     * Redmine's User.visible.active.find(params[:user_id]).
-     */
-    #[Computed]
-    public function author(): ?User
-    {
-        if ($this->userId === null) {
-            return null;
-        }
-
-        return User::query()->where('status', \App\Enums\UserStatus::Active)->findOrFail($this->userId);
+        $this->openActivityFeed();
     }
 
     /**
@@ -104,21 +53,6 @@ new #[Layout('components.layouts.app')] class extends Component
         return $options + User::nameOptions($users);
     }
 
-    #[Computed]
-    public function providers(): Collection
-    {
-        return app(ActivityProviderRegistry::class)->all();
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    #[Computed]
-    public function providerLabels(): array
-    {
-        return $this->providers->mapWithKeys(fn ($provider) => [$provider->type() => $provider->label()])->all();
-    }
-
     /**
      * Every project the viewer can see at all — the same "resolve visible
      * projects once, then let each ActivityProvider apply its own view_*
@@ -143,12 +77,8 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function entries(): Collection
     {
-        // The days are the viewer's: from the start of the first to the end
-        // of the last in their zone.
-        $from = Carbon::instance(\App\Support\Format\DateTimes::dayBounds($this->from)[0]);
-        $to = Carbon::instance(\App\Support\Format\DateTimes::dayBounds($this->to)[1]);
-
-        $activeProviders = $this->providers->filter(fn ($provider) => in_array($provider->type(), $this->activeTypes, true));
+        [$from, $to] = $this->activityPeriod();
+        $activeProviders = $this->activeProviders();
 
         $entries = CrossProjectEntries::collect($activeProviders, $this->visibleProjects, auth()->user(), $from, $to);
 
@@ -157,15 +87,6 @@ new #[Layout('components.layouts.app')] class extends Component
         }
 
         return $entries;
-    }
-
-    /**
-     * @return Collection<string, Collection<int, \App\Support\Activity\ActivityEntry>>
-     */
-    #[Computed]
-    public function groupedEntries(): Collection
-    {
-        return $this->entries->groupBy(fn ($entry) => \App\Support\Format\DateTimes::local($entry->occurredAt)->toDateString());
     }
 
     /**
@@ -195,9 +116,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function applyFilters(): void
     {
-        if (auth()->user() !== null) {
-            \App\Support\Preferences\UserPreferences::save(auth()->user(), ['activity_scope' => $this->activeTypes]);
-        }
+        $this->rememberActivityScope();
 
         unset($this->visibleProjects, $this->entries, $this->groupedEntries);
     }
