@@ -64,16 +64,7 @@ new #[Layout('components.layouts.app')] class extends Component
 }; ?>
 
 <div>
-    <div class="mb-6">
-        <p class="text-sm text-neutral-500">
-            <a href="{{ route($repository->routeName('repository.index'), $repository->routeParameters()) }}" class="text-brand-bold hover:underline">{{ __('リポジトリ') }}</a>
-            /
-            <a href="{{ route($repository->routeName('repository.entry'), $repository->routeParameters(['path' => $this->path])) }}" class="text-brand-bold hover:underline">
-                {{ $this->path }}
-            </a>
-        </p>
-        <h1 class="text-xl font-semibold text-neutral-900 font-mono">{{ __('履歴: :path', ['path' => $this->path]) }}</h1>
-    </div>
+    <x-repository.file-header :repository="$repository" :path="$this->path" :title="__('履歴: :path', ['path' => $this->path])" />
 
     @if ($this->changesets->isEmpty())
         <p class="text-sm text-neutral-500">{{ __('このファイルの変更履歴が見つかりませんでした。') }}</p>
