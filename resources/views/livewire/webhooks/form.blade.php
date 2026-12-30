@@ -142,23 +142,7 @@ new #[Layout('components.layouts.app')] class extends Component
             </select>
         </div>
 
-        <div>
-            <span class="block text-sm font-medium text-neutral-700 mb-2">{{ __('イベント') }}</span>
-            <div class="flex flex-wrap gap-3">
-                @foreach (WebhookEvent::cases() as $event)
-                    <label class="flex items-center gap-2 text-sm text-neutral-700">
-                        <input type="checkbox" wire:model="events" value="{{ $event->value }}" class="rounded border-neutral-300">
-                        {{ $event->value }}
-                    </label>
-                @endforeach
-            </div>
-            @error('events') <p class="mt-1 text-sm text-danger-bolder">{{ $message }}</p> @enderror
-        </div>
-
-        <label class="flex items-center gap-2 text-sm text-neutral-700">
-            <input type="checkbox" wire:model="is_active" class="rounded border-neutral-300">
-            {{ __('有効にする') }}
-        </label>
+        <x-webhooks.event-fields />
 
         <div class="flex gap-3">
             <button type="submit" class="btn btn-primary">
