@@ -1,9 +1,9 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
 use App\Models\Changeset;
 use App\Models\Project;
-use App\Models\Repository;
 use App\Support\Format\DateTimes;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -24,21 +24,12 @@ use Livewire\Volt\Component;
  */
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public function mount(Project $project, ?string $repositoryParam = null): void
     {
-        $this->authorize('viewAny', [Repository::class, $project]);
-
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
         // B'-03: a Filesystem repository has no log — the page doesn't apply.
-        abort_unless($repository->supports(ScmCapability::Log), 404);
-
-        $this->project = $project;
-        $this->repository = $repository;
+        $this->openRepository($project, $repositoryParam, 'viewAny', ScmCapability::Log);
     }
 
     /**

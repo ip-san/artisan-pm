@@ -1,8 +1,8 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
 use App\Models\Project;
-use App\Models\Repository;
 use App\Support\Scm\BlameBlocks;
 use App\Support\Scm\ScmBlameLine;
 use Livewire\Attributes\Computed;
@@ -11,23 +11,15 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public string $path;
 
     public function mount(Project $project, string $path, ?string $repositoryParam = null): void
     {
-        $this->authorize('browse', [Repository::class, $project]);
-
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
         // B'-03: a Filesystem repository has no blame — the page doesn't apply.
-        abort_unless($repository->supports(ScmCapability::Blame), 404);
+        $this->openRepository($project, $repositoryParam, 'browse', ScmCapability::Blame);
 
-        $this->project = $project;
-        $this->repository = $repository;
         $this->path = trim($path, '/');
     }
 

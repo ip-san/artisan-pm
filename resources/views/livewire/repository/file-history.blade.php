@@ -1,9 +1,9 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
 use App\Models\Changeset;
 use App\Models\Project;
-use App\Models\Repository;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -11,23 +11,15 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public string $path;
 
     public function mount(Project $project, string $path, ?string $repositoryParam = null): void
     {
-        $this->authorize('browse', [Repository::class, $project]);
-
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
         // B'-03: a Filesystem repository has no log — the page doesn't apply.
-        abort_unless($repository->supports(ScmCapability::Log), 404);
+        $this->openRepository($project, $repositoryParam, 'browse', ScmCapability::Log);
 
-        $this->project = $project;
-        $this->repository = $repository;
         $this->path = trim($path, '/');
     }
 
