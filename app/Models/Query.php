@@ -9,6 +9,7 @@ use App\Enums\QueryType;
 use App\Enums\QueryVisibility;
 use App\Support\Authorization\AuthorizationService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -93,6 +94,24 @@ final class Query extends Model
     }
 
     /**
+     * Leaves out the other users' private queries: those nobody but their
+     * owner sees listed.
+     *
+     * @param  Builder<Query>  $query
+     * @return Builder<Query>
+     */
+    public function scopeNotPrivateToOthers(Builder $query, ?User $user): Builder
+    {
+        return $query->where(function (Builder $visible) use ($user): void {
+            $visible->where('visibility', '<>', QueryVisibility::Private->value);
+
+            if ($user !== null) {
+                $visible->orWhere('user_id', $user->id);
+            }
+        });
+    }
+
+    /**
      * The saved queries of $type a user should see listed on $project —
      * matches Redmine's Query.visible scope. Includes global
      * (`project_id IS NULL`) queries alongside the project's own, since
@@ -113,13 +132,7 @@ final class Query extends Model
         return self::query()
             ->where('type', $type->value)
             ->where(fn ($q) => $q->where('project_id', $project->id)->orWhereNull('project_id'))
-            ->where(function ($q) use ($user) {
-                $q->where('visibility', '<>', QueryVisibility::Private->value);
-
-                if ($user !== null) {
-                    $q->orWhere('user_id', $user->id);
-                }
-            })
+            ->notPrivateToOthers($user)
             ->with('roles')
             ->orderBy('name')
             ->get()
@@ -152,13 +165,7 @@ final class Query extends Model
         return self::query()
             ->whereNull('project_id')
             ->where('type', $type->value)
-            ->where(function ($q) use ($user) {
-                $q->where('visibility', '<>', QueryVisibility::Private->value);
-
-                if ($user !== null) {
-                    $q->orWhere('user_id', $user->id);
-                }
-            })
+            ->notPrivateToOthers($user)
             ->with('roles')
             ->orderBy('name')
             ->get()
