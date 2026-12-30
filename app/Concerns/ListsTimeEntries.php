@@ -10,6 +10,7 @@ use App\Models\TimeEntry;
 use App\Support\Format\DateTimes;
 use App\Support\Format\Hours;
 use App\Support\Query\ColumnSort;
+use App\Support\Query\ListDefaults;
 use App\Support\Query\TimeEntryColumns;
 use App\Support\Query\TimeEntryFilterFieldRegistry;
 use Illuminate\Database\Eloquent\Builder;
@@ -66,18 +67,7 @@ trait ListsTimeEntries
      */
     public function displayColumnLabels(): array
     {
-        return [
-            'project_id' => __('プロジェクト'),
-            'spent_on' => __('日付'),
-            'created_at' => __('作成日'),
-            'tweek' => __('週'),
-            'author_id' => __('作成者'),
-            'user_id' => __('ユーザー'),
-            'activity_id' => __('作業分類'),
-            'issue_id' => __('課題'),
-            'comments' => __('コメント'),
-            'hours' => __('時間'),
-        ];
+        return ListDefaults::timeEntryColumnLabels();
     }
 
     protected function savedQueryType(): QueryType

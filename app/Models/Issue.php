@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasReactions;
 use App\Concerns\HasThumbnails;
+use App\Concerns\HasWatchers;
 use App\CustomFields\Formats\AttachmentFormat;
 use App\Enums\CustomizableType;
 use App\Enums\IssueRelationType;
@@ -20,7 +21,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Laravel\Scout\Searchable;
@@ -38,7 +38,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 final class Issue extends Model implements HasMedia
 {
     /** @use HasFactory<IssueFactory> */
-    use HasCustomFields, HasFactory, HasReactions, HasThumbnails, InteractsWithMedia, Searchable {
+    use HasCustomFields, HasFactory, HasReactions, HasThumbnails, HasWatchers, InteractsWithMedia, Searchable {
         HasThumbnails::registerMediaConversions insteadof InteractsWithMedia;
     }
 
@@ -294,24 +294,11 @@ final class Issue extends Model implements HasMedia
     }
 
     /**
-     * @return MorphMany<Watcher, $this>
-     */
-    public function watchers(): MorphMany
-    {
-        return $this->morphMany(Watcher::class, 'watchable');
-    }
-
-    /**
      * @return BelongsToMany<Changeset, $this>
      */
     public function changesets(): BelongsToMany
     {
         return $this->belongsToMany(Changeset::class);
-    }
-
-    public function isWatchedBy(User $user): bool
-    {
-        return $this->watchers->contains('user_id', $user->id);
     }
 
     public function registerMediaCollections(): void
