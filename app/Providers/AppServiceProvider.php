@@ -60,7 +60,9 @@ final class AppServiceProvider extends ServiceProvider
         // usual class-name-based policy auto-discovery to key off of, so
         // their abilities are registered explicitly here instead.
         Gate::define('viewCalendar', [CalendarPolicy::class, 'view']);
+        Gate::define('viewCalendarGlobally', [CalendarPolicy::class, 'viewGlobally']);
         Gate::define('viewGantt', [GanttPolicy::class, 'view']);
+        Gate::define('viewGanttGlobally', [GanttPolicy::class, 'viewGlobally']);
 
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)->by($request->user()?->id ?: $request->ip()));
 

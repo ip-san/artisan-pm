@@ -1,8 +1,8 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
 use App\Models\Project;
-use App\Models\Repository;
 use App\Support\Scm\BlameBlocks;
 use App\Support\Scm\ScmBlameLine;
 use Livewire\Attributes\Computed;
@@ -11,23 +11,15 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public string $path;
 
     public function mount(Project $project, string $path, ?string $repositoryParam = null): void
     {
-        $this->authorize('browse', [Repository::class, $project]);
-
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
         // B'-03: a Filesystem repository has no blame — the page doesn't apply.
-        abort_unless($repository->supports(ScmCapability::Blame), 404);
+        $this->openRepository($project, $repositoryParam, 'browse', ScmCapability::Blame);
 
-        $this->project = $project;
-        $this->repository = $repository;
         $this->path = trim($path, '/');
     }
 
@@ -65,16 +57,7 @@ new #[Layout('components.layouts.app')] class extends Component
 }; ?>
 
 <div>
-    <div class="mb-6">
-        <p class="text-sm text-neutral-500">
-            <a href="{{ route($repository->routeName('repository.index'), $repository->routeParameters()) }}" class="text-brand-bold hover:underline">{{ __('リポジトリ') }}</a>
-            /
-            <a href="{{ route($repository->routeName('repository.entry'), $repository->routeParameters(['path' => $this->path])) }}" class="text-brand-bold hover:underline">
-                {{ $this->path }}
-            </a>
-        </p>
-        <h1 class="text-xl font-semibold text-neutral-900 font-mono">{{ __('注釈: :path', ['path' => $this->path]) }}</h1>
-    </div>
+    <x-repository.file-header :repository="$repository" :path="$this->path" :title="__('注釈: :path', ['path' => $this->path])" />
 
     @if ($this->lines === [])
         <p class="text-sm text-neutral-500">{{ __('注釈を表示できません(バイナリファイル、または空のファイルの可能性があります)。') }}</p>

@@ -63,7 +63,7 @@ test('the list sorts by the issue tracker, status and category, blanks first asc
         ->and(sortedEntryIds($viewer, $project, 'issue_category'))->toBe([$noIssue->id, $onFirst->id, $onSecond->id]);
 });
 
-test('issue and project custom field columns sort by their values', function () {
+test('issue and project custom field columns do not sort, as Redmine leaves them unsortable', function () {
     $project = Project::factory()->create();
     $viewer = sortGroupMember($project);
     $tracker = Tracker::factory()->create();
@@ -77,7 +77,8 @@ test('issue and project custom field columns sort by their values', function () 
     $onBig = TimeEntry::factory()->for($project)->create(['issue_id' => $big->id]);
     $onSmall = TimeEntry::factory()->for($project)->create(['issue_id' => $small->id]);
 
-    expect(sortedEntryIds($viewer, $project, "issue_cf_{$points->id}"))->toBe([$onSmall->id, $onBig->id])
+    // QueryAssociationCustomFieldColumn sets sortable to false: the list keeps its id order.
+    expect(sortedEntryIds($viewer, $project, "issue_cf_{$points->id}"))->toBe([$onBig->id, $onSmall->id])
         ->and(sortedEntryIds($viewer, $project, "issue_cf_{$points->id}", 'desc'))->toBe([$onBig->id, $onSmall->id]);
 });
 

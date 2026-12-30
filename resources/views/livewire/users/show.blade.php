@@ -1,11 +1,15 @@
 <?php
 
 use App\Enums\UserStatus;
+use App\Models\Group;
 use App\Models\Issue;
 use App\Models\Member;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Activity\ActivityEntry;
 use App\Support\Activity\ActivityProviderRegistry;
+use App\Support\Activity\CrossProjectEntries;
+use App\Support\Format\DateTimes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -129,17 +133,17 @@ new #[Layout('components.layouts.app')] class extends Component
      * Changeset — see ActivityEntry's own doc) never contribute here, a
      * known, documented scope reduction rather than an oversight.
      *
-     * @return Collection<int, \App\Support\Activity\ActivityEntry>
+     * @return Collection<int, ActivityEntry>
      */
     #[Computed]
     public function recentActivity(): Collection
     {
         $providers = app(ActivityProviderRegistry::class)->all();
-        $from = \Illuminate\Support\Carbon::instance(\App\Support\Format\DateTimes::today()->subDays(30)->utc());
+        $from = Carbon::instance(DateTimes::today()->subDays(30)->utc());
         $to = now();
 
         // One query per provider across all projects, as the global activity feed does, not one per project.
-        return \App\Support\Activity\CrossProjectEntries::collect($providers, $this->visibleProjects(), auth()->user(), $from, $to)
+        return CrossProjectEntries::collect($providers, $this->visibleProjects(), auth()->user(), $from, $to)
             ->filter(fn ($entry) => $entry->authorId === $this->user->id)
             ->sortByDesc('occurredAt')
             ->take(10)
@@ -151,7 +155,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * — group membership is only shown to the account's own owner or an
      * admin, not to every other viewer who can merely see this profile.
      *
-     * @return Collection<int, \App\Models\Group>
+     * @return Collection<int, Group>
      */
     #[Computed]
     public function visibleGroups(): Collection

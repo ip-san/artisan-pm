@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\CustomFields\Formats;
 
+use App\Concerns\StoresCustomFieldValueAsString;
 use App\Enums\CustomFieldFormat;
-use App\Models\CustomField;
 
 /**
  * Matches Redmine's LinkFormat: a URL stored and validated exactly like a
@@ -19,6 +19,8 @@ use App\Models\CustomField;
  */
 final class LinkFormat implements FormatContract
 {
+    use StoresCustomFieldValueAsString;
+
     public function key(): CustomFieldFormat
     {
         return CustomFieldFormat::Link;
@@ -27,45 +29,6 @@ final class LinkFormat implements FormatContract
     public function label(): string
     {
         return __('リンク');
-    }
-
-    public function storageColumn(): string
-    {
-        return 'value_string';
-    }
-
-    public function prepareValue(mixed $input): mixed
-    {
-        return $input === '' ? null : (string) $input;
-    }
-
-    public function castValue(mixed $stored, CustomField $field): mixed
-    {
-        return $stored;
-    }
-
-    public function validationRules(CustomField $field): array
-    {
-        $rules = ['string'];
-
-        if ($field->max_length !== null) {
-            $rules[] = "max:{$field->max_length}";
-        }
-
-        if ($field->min_length !== null) {
-            $rules[] = "min:{$field->min_length}";
-        }
-
-        if ($field->regexp !== null) {
-            $rules[] = "regex:{$field->regexp}";
-        }
-
-        return $rules;
-    }
-
-    public function options(CustomField $field): array
-    {
-        return [];
     }
 
     /**

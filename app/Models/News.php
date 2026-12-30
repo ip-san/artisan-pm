@@ -6,13 +6,13 @@ namespace App\Models;
 
 use App\Concerns\HasReactions;
 use App\Concerns\HasThumbnails;
+use App\Concerns\HasWatchers;
 use Database\Factories\NewsFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Laravel\Scout\Searchable;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
@@ -23,7 +23,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 final class News extends Model implements HasMedia
 {
     /** @use HasFactory<NewsFactory> */
-    use HasFactory, HasReactions, HasThumbnails, InteractsWithMedia, Searchable {
+    use HasFactory, HasReactions, HasThumbnails, HasWatchers, InteractsWithMedia, Searchable {
         HasThumbnails::registerMediaConversions insteadof InteractsWithMedia;
     }
 
@@ -54,19 +54,6 @@ final class News extends Model implements HasMedia
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection('attachments');
-    }
-
-    /**
-     * @return MorphMany<Watcher, $this>
-     */
-    public function watchers(): MorphMany
-    {
-        return $this->morphMany(Watcher::class, 'watchable');
-    }
-
-    public function isWatchedBy(User $user): bool
-    {
-        return $this->watchers->contains('user_id', $user->id);
     }
 
     /**

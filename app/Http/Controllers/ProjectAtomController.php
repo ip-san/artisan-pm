@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Support\Activity\ActivityEntry;
 use App\Support\Authorization\AuthorizationService;
+use App\Support\Feeds\AtomResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -35,12 +36,10 @@ final class ProjectAtomController extends Controller
                 occurredAt: $project->created_at ?? now(),
             ));
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => (string) config('app.name').': '.__('最新のプロジェクト'),
             'alternateUrl' => route('projects.index'),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

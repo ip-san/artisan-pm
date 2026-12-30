@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
 use App\Enums\CustomFieldFormat;
 use App\Enums\IssueRelationType;
 use App\Enums\IssueTimeEntryDisposition;
@@ -10,7 +11,6 @@ use App\Models\Journal;
 use App\Models\JournalDetail;
 use App\Models\Project;
 use App\Models\Repository;
-use App\Models\Setting;
 use App\Models\TimeEntry;
 use App\Models\Tracker;
 use App\Models\User;
@@ -18,11 +18,12 @@ use App\Rules\IssueRelationTarget;
 use App\Services\IssueJournalizer;
 use App\Services\IssueService;
 use App\Services\ReactionService;
+use App\Support\Issues\IssueSuggestions;
 use App\Support\Issues\RelatedIssueColumns;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Preferences\UserPreferences;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Number;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -32,6 +33,8 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
+
     /**
      * Everything a rendered Journal row needs: its author and detail rows,
      * plus the reaction data <x-reaction-button> reads — the count itself
@@ -82,9 +85,6 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public ?int $moveToTrackerId = null;
 
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
-
     public function mount(Project $project, Issue $issue): void
     {
         $this->authorize('view', $issue);
@@ -93,9 +93,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->timeEntryTodo = IssueTimeEntryDisposition::defaultForIssueDeletion()->value;
         $this->issue = $issue->load(['tracker', 'status', 'priority', 'category', 'author', 'assignedTo', 'assignedToGroup', 'fixedVersion', ...self::JOURNAL_RELATIONS, 'reactions', 'customFieldValues', 'relationsFrom.to.tracker', 'relationsFrom.to.project', 'relationsTo.from.tracker', 'relationsTo.from.project', 'parent.tracker', 'parent.status', 'children.tracker', 'children.status', 'watchers.user', 'changesets.repository.project']);
 
-        foreach ($this->issue->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -123,7 +121,7 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $with = RelatedIssueColumns::relationsFor(array_keys($this->relatedColumns));
 
-        (new \Illuminate\Database\Eloquent\Collection(
+        (new EloquentCollection(
             $this->issue->relationsFrom->pluck('to')->concat($this->issue->relationsTo->pluck('from'))->all()
         ))->loadMissing($with);
 
@@ -182,14 +180,14 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Direct subtasks with what the selected columns need already loaded.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Issue>
+     * @return EloquentCollection<int, Issue>
      */
     #[Computed]
-    public function subtasks(): \Illuminate\Database\Eloquent\Collection
+    public function subtasks(): EloquentCollection
     {
         // Redmine lists `issue.descendants.visible`: a subtask the viewer
         // may not see is left out.
-        return (new \Illuminate\Database\Eloquent\Collection(Issue::filterVisible($this->issue->children, auth()->user())->all()))
+        return (new EloquentCollection(Issue::filterVisible($this->issue->children, auth()->user())->all()))
             ->loadMissing(RelatedIssueColumns::relationsFor(array_keys($this->relatedColumns)));
     }
 
@@ -209,12 +207,12 @@ new #[Layout('components.layouts.app')] class extends Component
      * Issues that could be related to this one, found by id or subject; other
      * projects too when cross-project relations are allowed.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Issue>
+     * @return EloquentCollection<int, Issue>
      */
     #[Computed]
-    public function relatedSuggestions(): \Illuminate\Database\Eloquent\Collection
+    public function relatedSuggestions(): EloquentCollection
     {
-        return \App\Support\Issues\IssueSuggestions::search(auth()->user(), $this->relatedSearch, $this->issue->project, allowOtherProjects: true, excludeIssueId: $this->issue->id);
+        return IssueSuggestions::search(auth()->user(), $this->relatedSearch, $this->issue->project, allowOtherProjects: true, excludeIssueId: $this->issue->id);
     }
 
     public function pickRelated(int $issueId): void
@@ -308,7 +306,7 @@ new #[Layout('components.layouts.app')] class extends Component
         [$fromId, $toId, $type] = IssueRelation::normalize($this->issue->id, $otherId, $this->relationType);
         $from = $fromId === $this->issue->id ? $this->issue : $other;
 
-        if (IssueRelation::query()->where('issue_from_id', $fromId)->where('issue_to_id', $toId)->where('relation_type', $type)->exists()) {
+        if (IssueRelation::existsBetween($fromId, $toId)) {
             return __('この関連は既に登録されています。');
         }
 
@@ -321,16 +319,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return $message;
         }
 
-        $relation = IssueRelation::create([
-            'issue_from_id' => $fromId,
-            'issue_to_id' => $toId,
-            'relation_type' => $type,
-            // Only a precedes relation keeps a delay, as in Redmine.
-            'delay' => $type === 'precedes' ? $this->relationDelay : null,
-        ]);
-
-        app(IssueJournalizer::class)->journalizeRelation($relation, added: true, actor: auth()->user());
-        app(IssueService::class)->rescheduleFromRelation($relation, auth()->user());
+        app(IssueService::class)->storeRelation($fromId, $toId, $type, $this->relationDelay, auth()->user());
 
         return null;
     }
@@ -433,12 +422,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function customFieldDisplayValues(): Collection
     {
-        return $this->issue->relevantCustomFields()->map(fn (CustomField $field) => [
-            'field' => $field,
-            'value' => $field->multiple
-                ? $this->issue->customFieldValues->where('custom_field_id', $field->id)->map(fn ($v) => $v->displayValue())->join(', ')
-                : $this->issue->customDisplayValue($field),
-        ]);
+        return $this->issue->customFieldDisplayValues();
     }
 
     public function quote(int $journalId): void
@@ -707,23 +691,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->reloadJournals();
     }
 
-    /**
-     * Matches Redmine's Attachment#description — free text edited from
-     * wherever the attachment is listed, not just at upload time. Read
-     * from the bound attachmentDescriptions array (keyed by media id,
-     * pre-filled in mount()) rather than taking the value as a parameter,
-     * since a wire:click can't read a sibling input's live value directly.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): Issue
     {
-        $this->authorize('update', $this->issue);
-
-        $media = $this->issue->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        $description = trim((string) ($this->attachmentDescriptions[$mediaId] ?? ''));
-        $media->setCustomProperty('description', $description !== '' ? $description : null);
-        $media->save();
+        return $this->issue;
     }
 
     public bool $confirmingDelete = false;
@@ -1026,8 +996,11 @@ new #[Layout('components.layouts.app')] class extends Component
         <div>
             <span class="text-neutral-500">{{ __('予定工数:') }}</span>
             {{ $issue->estimated_hours !== null ? __(':hours 時間', ['hours' => \App\Support\Format\Hours::format((float) $issue->estimated_hours)]) : '-' }}
-            @if (! $issue->isLeaf() && $issue->totalEstimatedHours() > 0)
-                <span class="text-neutral-500">{{ __('(合計: :hours 時間)', ['hours' => \App\Support\Format\Hours::format($issue->totalEstimatedHours())]) }}</span>
+            @php
+                $totalEstimatedHours = $issue->isLeaf() ? 0.0 : $issue->visibleTotalEstimatedHours(auth()->user());
+            @endphp
+            @if ($totalEstimatedHours > 0)
+                <span class="text-neutral-500">{{ __('(合計: :hours 時間)', ['hours' => \App\Support\Format\Hours::format($totalEstimatedHours)]) }}</span>
             @endif
         </div>
         @if ($issue->estimated_hours !== null)
@@ -1147,16 +1120,7 @@ new #[Layout('components.layouts.app')] class extends Component
                                 class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
                         @endcan
                     </div>
-                    @can('update', $issue)
-                        <div class="mt-1 flex items-center gap-2">
-                            <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                            <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                                class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                        </div>
-                    @elseif ($media->getCustomProperty('description'))
-                        <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                    @endcan
+                    <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $issue)" />
                 </li>
             @endforeach
         </ul>

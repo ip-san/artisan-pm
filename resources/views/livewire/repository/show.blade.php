@@ -5,6 +5,7 @@ use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Repository;
 use App\Support\Scm\DisplayLimits;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -102,10 +103,10 @@ new #[Layout('components.layouts.app')] class extends Component
      * The linked issues the viewer may see — Redmine's
      * `@changeset.issues.visible`.
      *
-     * @return \Illuminate\Support\Collection<int, Issue>
+     * @return Collection<int, Issue>
      */
     #[Computed]
-    public function visibleRelatedIssues(): \Illuminate\Support\Collection
+    public function visibleRelatedIssues(): Collection
     {
         return Issue::filterVisible($this->changeset->issues, auth()->user());
     }

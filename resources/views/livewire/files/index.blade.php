@@ -1,13 +1,16 @@
 <?php
 
+use App\Events\ProjectFilesAdded;
 use App\Models\Project;
 use App\Models\Version;
+use App\Services\AttachmentService;
 use App\Support\Attachments\AttachmentValidationRules;
 use App\Support\Authorization\AuthorizationService;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 use Spatie\MediaLibrary\MediaCollections\Models\Collections\MediaCollection;
@@ -21,7 +24,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public ?int $version_id = null;
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newFiles = [];
 
     /**
@@ -114,7 +117,7 @@ new #[Layout('components.layouts.app')] class extends Component
             $names[] = $file->getClientOriginalName();
         }
 
-        \App\Events\ProjectFilesAdded::dispatch($this->project, auth()->user(), $names, $target instanceof \App\Models\Version ? $target->name : null);
+        ProjectFilesAdded::dispatch($this->project, auth()->user(), $names, $target instanceof Version ? $target->name : null);
 
         $this->reset('newFiles');
         unset($this->versions);
@@ -145,9 +148,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $this->authorize('manageFiles', $target);
 
-        $description = trim((string) ($this->attachmentDescriptions[$mediaId] ?? ''));
-        $media->setCustomProperty('description', $description !== '' ? $description : null);
-        $media->save();
+        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
     }
 }; ?>
 
@@ -196,37 +197,7 @@ new #[Layout('components.layouts.app')] class extends Component
             <div class="border-b border-neutral-200 bg-neutral-50 px-4 py-2">
                 <span class="text-sm font-medium text-neutral-900">{{ __('プロジェクト全体(バージョンなし)') }}</span>
             </div>
-            <ul class="divide-y divide-neutral-100">
-                @forelse ($this->sortedFiles($this->project->files()) as $media)
-                    <li class="px-4 py-2 text-sm" wire:key="project-file-{{ $media->id }}">
-                        <div class="flex items-center justify-between">
-                            <span class="flex items-center gap-2">
-                                <x-attachment-thumbnail :media="$media" />
-                                <a href="{{ route('attachments.show', $media) }}" target="_blank" rel="noopener noreferrer" class="text-brand-bold hover:underline">
-                                    {{ $media->file_name }}
-                                </a>
-                            </span>
-                            <span class="flex items-center gap-2">
-                                <span class="text-neutral-500">{{ $media->human_readable_size }}</span>
-                                <x-download-count :media="$media" />
-<x-attachment-preview-link :media="$media" />
-                            </span>
-                        </div>
-                        @if ($this->canManage)
-                            <div class="mt-1 flex items-center gap-2">
-                                <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                    class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                                <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                                    class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                            </div>
-                        @elseif ($media->getCustomProperty('description'))
-                            <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                        @endif
-                    </li>
-                @empty
-                    <li class="px-4 py-3 text-sm text-neutral-500">{{ __('ファイルはありません。') }}</li>
-                @endforelse
-            </ul>
+            <x-files.list :files="$this->sortedFiles($this->project->files())" key-prefix="project-file" :editable="$this->canManage" />
         </div>
     @endif
 
@@ -238,37 +209,7 @@ new #[Layout('components.layouts.app')] class extends Component
                     <span class="ml-2 text-xs text-neutral-500">{{ __('期日: :date', ['date' => \App\Support\Format\DateTimes::date($version->due_date)]) }}</span>
                 @endif
             </div>
-            <ul class="divide-y divide-neutral-100">
-                @forelse ($this->sortedFiles($version->files()) as $media)
-                    <li class="px-4 py-2 text-sm" wire:key="version-file-{{ $media->id }}">
-                        <div class="flex items-center justify-between">
-                            <span class="flex items-center gap-2">
-                                <x-attachment-thumbnail :media="$media" />
-                                <a href="{{ route('attachments.show', $media) }}" target="_blank" rel="noopener noreferrer" class="text-brand-bold hover:underline">
-                                    {{ $media->file_name }}
-                                </a>
-                            </span>
-                            <span class="flex items-center gap-2">
-                                <span class="text-neutral-500">{{ $media->human_readable_size }}</span>
-                                <x-download-count :media="$media" />
-<x-attachment-preview-link :media="$media" />
-                            </span>
-                        </div>
-                        @if ($this->canManage)
-                            <div class="mt-1 flex items-center gap-2">
-                                <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                    class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                                <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                                    class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                            </div>
-                        @elseif ($media->getCustomProperty('description'))
-                            <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                        @endif
-                    </li>
-                @empty
-                    <li class="px-4 py-3 text-sm text-neutral-500">{{ __('ファイルはありません。') }}</li>
-                @endforelse
-            </ul>
+            <x-files.list :files="$this->sortedFiles($version->files())" key-prefix="version-file" :editable="$this->canManage" />
         </div>
     @empty
         <p class="text-sm text-neutral-500">{{ __('バージョンがありません。') }}</p>

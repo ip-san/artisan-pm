@@ -3,6 +3,7 @@
 use App\Enums\ScmCapability;
 use App\Exceptions\ScmCommandFailedException;
 use App\Jobs\RepositorySyncJob;
+use App\Models\Changeset;
 use App\Models\Project;
 use App\Models\Repository;
 use App\Support\Pagination\PageSize;
@@ -74,7 +75,7 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @return Collection<int, \App\Models\Changeset>
+     * @return Collection<int, Changeset>
      */
     #[Computed]
     public function changesets(): Collection

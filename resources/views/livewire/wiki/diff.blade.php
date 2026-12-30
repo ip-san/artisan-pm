@@ -54,15 +54,7 @@ new #[Layout('components.layouts.app')] class extends Component
 }; ?>
 
 <div class="max-w-3xl">
-    <p class="mb-2 text-sm text-neutral-500">
-        <a href="{{ route('wiki.show', [$project, $wikiPage]) }}" class="text-brand-bold hover:underline">
-            {{ $wikiPage->title }}
-        </a>
-        —
-        <a href="{{ route('wiki.history', [$project, $wikiPage]) }}" class="text-brand-bold hover:underline">
-            {{ __('履歴') }}
-        </a>
-    </p>
+    <x-wiki.history-breadcrumb :project="$project" :wiki-page="$wikiPage" />
 
     <h1 class="text-xl font-semibold text-neutral-900 mb-4">
         {{ __('差分: v:old_version → v:new_version', ['old_version' => $versionFrom->version, 'new_version' => $versionTo->version]) }}

@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\InteractsWithQueryFilters;
+use App\Concerns\ListsProjectColumns;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\ReordersColumns;
 use App\Concerns\SelectsPageSize;
@@ -21,7 +22,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -42,6 +42,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 new #[Layout('components.layouts.app')] class extends Component
 {
     use InteractsWithQueryFilters;
+    use ListsProjectColumns;
     use ManagesSavedQueries;
     use ReordersColumns;
     use SelectsPageSize;
@@ -55,16 +56,6 @@ new #[Layout('components.layouts.app')] class extends Component
 
     #[Url]
     public string $statusFilter = 'all';
-
-    /** @var array<int, string> */
-    #[Url]
-    public array $columns = [];
-
-    #[Url]
-    public ?string $sortKey = null;
-
-    #[Url]
-    public string $sortDirection = 'asc';
 
     /**
      * `board` or `list`; null means the site default.
@@ -130,29 +121,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public function engine(): QueryFilterEngine
     {
         return new QueryFilterEngine(ProjectFilterFieldRegistry::forViewer(auth()->user(), $this->visibleProjectIds));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    #[Computed]
-    public function availableColumns(): array
-    {
-        return ProjectFilterFieldRegistry::columns(auth()->user());
-    }
-
-    /**
-     * The chosen columns that exist, in the chosen order; the defaults when
-     * none of them do.
-     *
-     * @return array<int, string>
-     */
-    #[Computed]
-    public function visibleColumns(): array
-    {
-        $chosen = array_values(array_filter($this->columns, fn ($key) => is_string($key) && array_key_exists($key, $this->availableColumns)));
-
-        return $chosen === [] ? ProjectFilterFieldRegistry::defaultColumns() : array_values(array_unique($chosen));
     }
 
     #[Computed]
@@ -288,10 +256,10 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Project>  $query
-     * @return \Illuminate\Database\Eloquent\Builder<Project>
+     * @param  Builder<Project>  $query
+     * @return Builder<Project>
      */
-    private function applySort(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    private function applySort(Builder $query): Builder
     {
         return ProjectFilterFieldRegistry::applySort($query, $this->sortKey, $this->sortDirection, auth()->user());
     }
@@ -325,65 +293,12 @@ new #[Layout('components.layouts.app')] class extends Component
         unset($this->projects, $this->isFiltering);
     }
 
-    public function sortBy(string $key): void
-    {
-        if (! ProjectFilterFieldRegistry::isSortable($key, $this->availableColumns)) {
-            return;
-        }
-
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
-
-        $this->resetPage();
-    }
-
     /**
-     * Back to the tree: drops the sort (filters stay).
+     * A parent the viewer cannot see stays unnamed.
      */
-    public function clearSort(): void
+    protected function parentColumnText(Project $project): string
     {
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-        $this->resetPage();
-    }
-
-    /**
-     * The plain-text value of one column for one project.
-     *
-     * @param  Collection<int, Carbon>|null  $lastActivityDates  defaults to the listed projects' (lastActivityDates())
-     */
-    public function columnValue(Project $project, string $key, ?Collection $lastActivityDates = null): string
-    {
-        if (str_starts_with($key, 'cf_')) {
-            return $project->customFieldValues
-                ->where('custom_field_id', (int) substr($key, 3))
-                ->map(fn (\App\Models\CustomFieldValue $value) => (string) $value->displayValue())
-                ->filter(fn (string $value) => $value !== '')
-                ->join(', ');
-        }
-
-        return match ($key) {
-            'name' => $project->name,
-            'identifier' => $project->identifier,
-            'description' => Str::limit((string) $project->description, 255),
-            'status' => match ($project->status) {
-                \App\Enums\ProjectStatus::Closed => __('クローズ'),
-                \App\Enums\ProjectStatus::Archived => __('アーカイブ済み'),
-                default => __('アクティブ'),
-            },
-            'homepage' => (string) $project->homepage,
-            // A parent the viewer cannot see stays unnamed.
-            'parent_id' => $project->parent !== null && $this->visibleProjectIds->contains($project->parent_id) ? $project->parent->name : '',
-            'is_public' => $project->is_public ? __('はい') : __('いいえ'),
-            'created_at' => \App\Support\Format\DateTimes::dateTime($project->created_at) ?? '',
-            'updated_at' => \App\Support\Format\DateTimes::dateTime($project->updated_at) ?? '',
-            'last_activity_date' => \App\Support\Format\DateTimes::date(($lastActivityDates ?? $this->lastActivityDates)->get($project->id)) ?? '',
-            default => '',
-        };
+        return $project->parent !== null && $this->visibleProjectIds->contains($project->parent_id) ? $project->parent->name : '';
     }
 
     /**

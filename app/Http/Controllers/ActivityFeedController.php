@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\Activity\ActivityProviderRegistry;
+use App\Support\Feeds\AtomResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
@@ -59,12 +60,10 @@ final class ActivityFeedController extends Controller
             ->take(self::limit())
             ->values();
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => $author !== null ? $author->displayName() : "{$project->name} - ".config('app.name'),
             'alternateUrl' => route('activity.index', $project),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

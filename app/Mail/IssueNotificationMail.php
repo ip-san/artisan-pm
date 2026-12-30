@@ -14,9 +14,9 @@ use App\Models\Tracker;
 use App\Models\User;
 use App\Support\Mail\EmailDecorations;
 use App\Support\Mail\MessageIdentity;
+use App\Support\Mail\SenderAddress;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\Mailables\Headers;
@@ -91,8 +91,6 @@ final class IssueNotificationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $fromAddress = Setting::get('mail_from');
-
         return new Envelope(
             subject: sprintf(
                 '[%s - %s #%d] %s%s',
@@ -102,7 +100,7 @@ final class IssueNotificationMail extends Mailable
                 $this->statusInSubject() ? "({$this->issue->status->name}) " : '',
                 $this->issue->subject,
             ),
-            from: filled($fromAddress) ? new Address($fromAddress) : null,
+            from: SenderAddress::configured(),
         );
     }
 
@@ -126,27 +124,14 @@ final class IssueNotificationMail extends Mailable
 
     public function content(): Content
     {
-        $data = [
+        return EmailDecorations::content('mail.issues.notification', [
             'issue' => $this->issue,
             'eventType' => $this->eventType,
             'actor' => $this->actor,
             'journal' => $this->journal,
             'changes' => $this->changes(),
-            'header' => Setting::get('emails_header', ''),
-            'footer' => Setting::get('emails_footer', ''),
-            'headerHtml' => EmailDecorations::headerHtml(),
-            'footerHtml' => EmailDecorations::footerHtml(),
             'url' => route('issues.show', [$this->issue->project, $this->issue]),
-        ];
-
-        // Redmine's Setting.plain_text_mail forces a text/plain-only
-        // message (no multipart HTML part) — a Content with no `view`
-        // (only `text`) renders exactly that.
-        if ((bool) Setting::get('plain_text_mail', false)) {
-            return new Content(text: 'mail.issues.notification-text', with: $data);
-        }
-
-        return new Content(view: 'mail.issues.notification', text: 'mail.issues.notification-text', with: $data);
+        ]);
     }
 
     /**

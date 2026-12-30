@@ -9,6 +9,7 @@ use App\Models\Issue;
 use App\Models\Journal;
 use App\Models\Project;
 use App\Support\Authorization\AuthorizationService;
+use App\Support\Feeds\AtomResponse;
 use App\Support\Feeds\JournalFeedEntries;
 use App\Support\Query\CustomFieldVisibility;
 use Illuminate\Http\Request;
@@ -49,13 +50,11 @@ final class IssueJournalAtomController extends Controller
 
         $journals = $entries->visible($journals, $user, $customFields);
 
-        $xml = view('feeds.issue-changes', [
+        return AtomResponse::make('feeds.issue-changes', [
             'journals' => $journals,
             'title' => "{$issue->project->name} - {$issue->tracker->name} #{$issue->id}: {$issue->subject}",
             'alternateUrl' => route('issues.show', [$issue->project, $issue]),
             'details' => fn (Journal $journal) => $entries->describe($journal, $customFields, $visibility),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

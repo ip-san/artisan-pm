@@ -134,7 +134,7 @@ final class StoreIssueRelationRequest extends FormRequest
             return;
         }
 
-        if (IssueRelation::query()->where('issue_from_id', $fromId)->where('issue_to_id', $toId)->where('relation_type', $type)->exists()) {
+        if (IssueRelation::existsBetween($fromId, $toId)) {
             $fail(__('この関連は既に登録されています。'));
 
             return;

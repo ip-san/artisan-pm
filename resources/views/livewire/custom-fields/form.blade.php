@@ -3,6 +3,7 @@
 use App\Enums\CustomFieldDefaultValueMode;
 use App\Enums\CustomFieldFormat;
 use App\Enums\CustomizableType;
+use App\Enums\VersionStatus;
 use App\Models\CustomField;
 use App\Support\Issues\DoneRatioSteps;
 use App\Models\CustomFieldEnumeration;
@@ -312,7 +313,7 @@ new #[Layout('components.layouts.app')] class extends Component
             'userRoleIds' => ['array'],
             'userRoleIds.*' => ['exists:roles,id'],
             'versionStatuses' => ['array'],
-            'versionStatuses.*' => [Rule::enum(\App\Enums\VersionStatus::class)],
+            'versionStatuses.*' => [Rule::enum(VersionStatus::class)],
             'visibleTo' => ['required', 'in:all,roles'],
             'roleIds' => ['array'],
             'roleIds.*' => ['exists:roles,id'],

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\TracksImportProgress;
 use App\Enums\ImportStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One administrator's CSV import of user accounts (Redmine's UserImport):
@@ -21,6 +21,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 final class UserImport extends Model
 {
+    use TracksImportProgress;
+
     protected function casts(): array
     {
         return [
@@ -28,24 +30,5 @@ final class UserImport extends Model
             'errors' => 'array',
             'status' => ImportStatus::class,
         ];
-    }
-
-    /**
-     * The administrator who started the import.
-     *
-     * @return BelongsTo<User, $this>
-     */
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
-    }
-
-    public function progressPercent(): int
-    {
-        if ($this->total_rows === null || $this->total_rows === 0) {
-            return $this->status->isFinished() ? 100 : 0;
-        }
-
-        return (int) round(min($this->processed_rows, $this->total_rows) / $this->total_rows * 100);
     }
 }

@@ -72,13 +72,14 @@ final class QueryFilterEngine
     /**
      * @param  Builder<*>  $query
      * @param  array<int, array{0: string, 1: string}>  $sortCriteria  [key, direction] pairs
-     * @param  Collection<string, FilterableField>  $sortOnlyFields  extra fields that may be sorted by but are not offered as filters (custom fields without "used as filter")
+     * @param  Collection<string, FilterableField>  $sortOnlyFields  extra fields that may be sorted by but are not offered as filters (custom fields without "used as filter"), or that sort a key whose filter cannot (a computed column such as the parent or the last updater)
      * @return Builder<*>
      */
     public function applySort(Builder $query, array $sortCriteria, ?Collection $sortOnlyFields = null): Builder
     {
         foreach ($sortCriteria as [$key, $direction]) {
-            $field = $this->fields->get($key) ?? $sortOnlyFields?->get($key);
+            $filter = $this->fields->get($key);
+            $field = $filter?->isSortable() ? $filter : ($sortOnlyFields?->get($key) ?? $filter);
 
             if ($field?->isSortable()) {
                 $query = $field->applySort($query, $direction);

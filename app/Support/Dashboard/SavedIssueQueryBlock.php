@@ -11,6 +11,7 @@ use App\Support\Authorization\AuthorizationService;
 use App\Support\Format\DateTimes;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Query\IssueFilterFieldRegistry;
+use App\Support\Query\IssueSortOnlyFields;
 use App\Support\Query\QueryFilterEngine;
 use Illuminate\Support\Collection;
 
@@ -149,7 +150,7 @@ final class SavedIssueQueryBlock
             [$column, $direction] = explode(':', $settings['sort']);
             $builder->orderBy($column, $direction)->orderBy('id', $direction);
         } elseif ($sortCriteria !== []) {
-            $builder = $engine->applySort($builder, $sortCriteria);
+            $builder = $engine->applySort($builder, $sortCriteria, IssueSortOnlyFields::for($project, $scopeProjects, $user))->orderByDesc('issues.id');
         } else {
             $builder->orderByDesc('id');
         }

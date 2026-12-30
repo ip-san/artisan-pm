@@ -2,6 +2,7 @@
 
 use App\Models\Project;
 use App\Models\WikiPage;
+use App\Support\Format\DateTimes;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -32,7 +33,7 @@ new #[Layout('components.layouts.app')] class extends Component
             ->with('currentVersion')
             ->get()
             ->filter(fn (WikiPage $page) => $page->currentVersion !== null)
-            ->groupBy(fn (WikiPage $page) => \App\Support\Format\DateTimes::local($page->currentVersion->created_at)->toDateString())
+            ->groupBy(fn (WikiPage $page) => DateTimes::local($page->currentVersion->created_at)->toDateString())
             ->sortKeysDesc();
     }
 }; ?>

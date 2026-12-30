@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Group;
 use App\Models\IssueCategory;
 use App\Models\Project;
 use App\Support\Issues\AssigneeChoice;
@@ -55,7 +56,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * Redmine offers the project's assignable principals: groups too while
      * group assignment is on, plus the category's current group.
      *
-     * @return Collection<int, \App\Models\Group>
+     * @return Collection<int, Group>
      */
     #[Computed]
     public function groups(): Collection

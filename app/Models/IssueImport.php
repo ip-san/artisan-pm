@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\TracksImportProgress;
 use App\Enums\ImportStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 final class IssueImport extends Model
 {
+    use TracksImportProgress;
+
     protected function casts(): array
     {
         return [
@@ -31,22 +34,5 @@ final class IssueImport extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
-    }
-
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
-    }
-
-    public function progressPercent(): int
-    {
-        if ($this->total_rows === null || $this->total_rows === 0) {
-            return $this->status->isFinished() ? 100 : 0;
-        }
-
-        return (int) round(min($this->processed_rows, $this->total_rows) / $this->total_rows * 100);
     }
 }

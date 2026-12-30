@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\News;
 use App\Models\Project;
 use App\Support\Activity\ActivityEntry;
+use App\Support\Feeds\AtomResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use LogicException;
@@ -24,6 +25,8 @@ final class NewsAtomController extends Controller
     {
         if ($project !== null) {
             Gate::authorize('viewAny', [News::class, $project]);
+        } else {
+            Gate::authorize('viewAnyGlobally', News::class);
         }
 
         $query = News::query()->with(['author', 'project']);
@@ -52,12 +55,10 @@ final class NewsAtomController extends Controller
                 occurredAt: $news->created_at ?? throw new LogicException('News is missing created_at.'),
             ));
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => ($project !== null ? $project->name : (string) config('app.name')).': News',
             'alternateUrl' => $project !== null ? route('news.index', $project) : route('news.global-index'),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

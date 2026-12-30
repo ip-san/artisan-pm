@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\CustomField;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Support\Markdown\WikiMarkdownRenderer;
@@ -51,12 +50,7 @@ final class IssuePdfController extends Controller
             'descriptionHtml' => $issue->description !== null
                 ? $renderer->render($issue->description, $project, $issue->attachments())
                 : null,
-            'customFieldValues' => $issue->relevantCustomFields()->map(fn (CustomField $field) => [
-                'field' => $field,
-                'value' => $field->multiple
-                    ? $issue->customFieldValues->where('custom_field_id', $field->id)->map(fn ($v) => $v->displayValue())->join(', ')
-                    : $issue->customDisplayValue($field),
-            ]),
+            'customFieldValues' => $issue->customFieldDisplayValues(),
             // Matches issues.show's own visibleJournals: a private note is
             // visible to its own author even though nobody else on the
             // project sees it — the PDF export shouldn't be a way to see

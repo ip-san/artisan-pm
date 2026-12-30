@@ -132,3 +132,9 @@ test('the global calendar shows versions of projects the user can view_calendar 
     expect($versionIds)->toBe([$visible->id]);
     $component->assertSee('Visible release')->assertDontSee('Hidden release');
 });
+
+test('the global calendar needs view_calendar through some role', function () {
+    $user = globalCalendarMember(Project::factory()->create(), ['view_issues']);
+
+    $this->actingAs($user)->get(route('calendar.global-index'))->assertForbidden();
+});

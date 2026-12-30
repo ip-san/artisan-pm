@@ -23,4 +23,14 @@ final class GanttPolicy
     {
         return $this->authorization->can($user, 'view_gantt', $project);
     }
+
+    /**
+     * The cross-project Gantt (/issues/gantt): Redmine's
+     * find_optional_project runs authorize_global, so it needs view_gantt
+     * through some role of the viewer's.
+     */
+    public function viewGlobally(?User $user): bool
+    {
+        return $this->authorization->canGlobally($user, 'view_gantt');
+    }
 }

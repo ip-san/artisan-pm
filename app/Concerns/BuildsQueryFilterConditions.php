@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Concerns;
 
+use App\Enums\CustomFieldFormat;
+use App\Enums\CustomizableType;
 use App\Enums\FilterFieldType;
 use App\Enums\FilterOperator;
 use App\Enums\ProjectStatus;
@@ -12,12 +14,16 @@ use App\Models\Group;
 use App\Models\Member;
 use App\Models\Project;
 use App\Models\Role;
+use App\Models\User;
+use App\Support\Authorization\AuthorizationService;
 use App\Support\Query\CallbackFilter;
 use App\Support\Query\CustomFieldFilter;
+use App\Support\Query\CustomFieldVisibility;
 use App\Support\Query\FilterableField;
 use App\Support\Query\TextMatch;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 
@@ -26,14 +32,26 @@ use Illuminate\Support\Collection;
  * columns (IssueExtraFilterFields, TimeEntryExtraFilterFields): Redmine's
  * text, tree, group and role conditions and the "which groups may the
  * viewer see" rule, and the filters both sets offer in the same form.
- * The using class provides $viewer (?User), $authorization
- * (AuthorizationService), $listProject (?Project), $scopeProjects
- * (Closure(): Collection<int, Project>) and $resolvedScopeProjects.
+ * A set is built for one list and one viewer.
  */
 trait BuildsQueryFilterConditions
 {
+    /** @var ?Collection<int, Project> */
+    private ?Collection $resolvedScopeProjects = null;
+
     /** @var ?array<int, string> */
     private ?array $visibleGroupOptions = null;
+
+    /**
+     * @param  Closure(): Collection<int, Project>  $scopeProjects  the projects the list covers, resolved only when a filter needs them
+     * @param  ?Project  $listProject  the project whose list it is, null for the cross-project list
+     */
+    public function __construct(
+        private readonly Closure $scopeProjects,
+        private readonly ?User $viewer,
+        private readonly AuthorizationService $authorization,
+        private readonly ?Project $listProject = null,
+    ) {}
 
     /**
      * Redmine's sql_for_assigned_to_role_field / sql_for_author_role_field.
@@ -217,6 +235,38 @@ trait BuildsQueryFilterConditions
             },
             fn () => $condition->options(),
         );
+    }
+
+    /**
+     * The custom fields of the given kinds offered as filters: those marked
+     * "used as filter", in position order (an attachment field has no value
+     * to compare).
+     *
+     * @param  array<int, CustomizableType>  $types
+     * @return EloquentCollection<int, CustomField>
+     */
+    private function filterableCustomFields(array $types): EloquentCollection
+    {
+        return CustomField::query()
+            ->whereIn('customized_type', $types)
+            ->where('is_filter', true)
+            ->where('field_format', '!=', CustomFieldFormat::Attachment)
+            ->with(['projects', 'roles'])
+            ->orderBy('position')
+            ->get();
+    }
+
+    /**
+     * The ids of the list's projects where the field applies and the
+     * viewer may see it.
+     *
+     * @return array<int, int>
+     */
+    private function visibleScopeProjectIds(CustomField $field, CustomFieldVisibility $visibility): array
+    {
+        $applicable = $this->scopeProjects()->filter(fn (Project $project) => $field->appliesToProject($project))->values();
+
+        return $visibility->visibleProjectIds($field, $applicable) ?? $applicable->pluck('id')->all();
     }
 
     /**

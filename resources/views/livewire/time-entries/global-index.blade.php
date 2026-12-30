@@ -10,11 +10,11 @@ use App\Models\Query as SavedQuery;
 use App\Models\TimeEntry;
 use App\Services\TimeEntryService;
 use App\Support\Export\CsvWriter;
+use App\Support\Query\ListDefaults;
 use App\Support\Query\ListQueryString;
 use App\Support\Query\QueryFilterEngine;
 use App\Support\Query\TimeEntryFilterFieldRegistry;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Number;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -38,31 +38,6 @@ new #[Layout('components.layouts.app')] class extends Component
     use ManagesSavedQueries;
     use SelectsPageSize;
     use WithPagination;
-
-    /**
-     * @var array<string, string>
-     */
-    public const array DISPLAY_COLUMNS = [
-        'project_id' => 'プロジェクト',
-        'spent_on' => '日付',
-        'created_at' => '作成日',
-        'tweek' => '週',
-        'author_id' => '作成者',
-        'user_id' => 'ユーザー',
-        'activity_id' => '作業分類',
-        'issue_id' => '課題',
-        'comments' => 'コメント',
-        'hours' => '時間',
-    ];
-
-    #[Url]
-    public ?string $sortKey = 'spent_on';
-
-    #[Url]
-    public string $sortDirection = 'desc';
-
-    #[Url]
-    public ?string $groupBy = null;
 
     /** @var array<int, string> */
     #[Url]
@@ -177,21 +152,7 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $query = SavedQuery::query()->where('type', QueryType::TimeEntry->value)->whereNull('project_id')->findOrFail($queryId);
 
-        abort_unless($query->visibleTo(auth()->user()), 403);
-
-        $this->applySavedQueryFilters($query);
-
-        $this->columns = $query->column_names !== [] ? $query->column_names : ['project_id', ...\App\Support\Query\ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS];
-        $this->groupBy = $query->group_by;
-
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-
-        if ($query->sort_criteria !== [] && $query->sort_criteria !== null) {
-            [$this->sortKey, $this->sortDirection] = $query->sort_criteria[0];
-        }
-
-        unset($this->timeEntries, $this->groupedTimeEntries);
+        $this->openSavedTimeEntryQuery($query, ['project_id', ...ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS]);
     }
 }; ?>
 
@@ -287,12 +248,16 @@ new #[Layout('components.layouts.app')] class extends Component
                     <tr>
                         @foreach ($columns as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
-                                <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                @if ($this->isSortableColumn($columnKey))
+                                    <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                        {{ $this->availableColumns[$columnKey] ?? $columnKey }}
+                                        @if ($sortKey === $columnKey)
+                                            <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                                        @endif
+                                    </button>
+                                @else
                                     {{ $this->availableColumns[$columnKey] ?? $columnKey }}
-                                    @if ($sortKey === $columnKey)
-                                        <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
-                                    @endif
-                                </button>
+                                @endif
                             </th>
                         @endforeach
                         <th class="px-4 py-2"></th>

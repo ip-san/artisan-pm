@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasReactions;
 use App\Concerns\HasThumbnails;
+use App\Concerns\HasWatchers;
 use App\CustomFields\Formats\AttachmentFormat;
 use App\Enums\CustomizableType;
 use App\Enums\IssueRelationType;
@@ -20,8 +21,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Laravel\Scout\Searchable;
@@ -39,7 +38,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 final class Issue extends Model implements HasMedia
 {
     /** @use HasFactory<IssueFactory> */
-    use HasCustomFields, HasFactory, HasReactions, HasThumbnails, InteractsWithMedia, Searchable {
+    use HasCustomFields, HasFactory, HasReactions, HasThumbnails, HasWatchers, InteractsWithMedia, Searchable {
         HasThumbnails::registerMediaConversions insteadof InteractsWithMedia;
     }
 
@@ -295,45 +294,11 @@ final class Issue extends Model implements HasMedia
     }
 
     /**
-     * @return MorphMany<Watcher, $this>
-     */
-    public function watchers(): MorphMany
-    {
-        return $this->morphMany(Watcher::class, 'watchable');
-    }
-
-    /**
-     * The newest journal, for the "last updated by" column.
-     *
-     * @return HasOne<Journal, $this>
-     */
-    public function lastJournal(): HasOne
-    {
-        return $this->hasOne(Journal::class)->latestOfMany();
-    }
-
-    /**
-     * The newest public journal that has notes, for the "last notes" column
-     * (private notes are never offered).
-     *
-     * @return HasOne<Journal, $this>
-     */
-    public function lastNotesJournal(): HasOne
-    {
-        return $this->hasOne(Journal::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('private_notes', false)->whereNotNull('notes')->where('notes', '<>', ''));
-    }
-
-    /**
      * @return BelongsToMany<Changeset, $this>
      */
     public function changesets(): BelongsToMany
     {
         return $this->belongsToMany(Changeset::class);
-    }
-
-    public function isWatchedBy(User $user): bool
-    {
-        return $this->watchers->contains('user_id', $user->id);
     }
 
     public function registerMediaCollections(): void
@@ -571,6 +536,23 @@ final class Issue extends Model implements HasMedia
     }
 
     /**
+     * {@see self::totalEstimatedHours()} as $viewer is shown it: only the
+     * descendants they may see count, as Redmine's
+     * `self_and_descendants.visible.sum(:estimated_hours)`. The parent's
+     * own rollups use totalEstimatedHours(), which counts every one.
+     */
+    public function visibleTotalEstimatedHours(?User $viewer): float
+    {
+        if ($this->isLeaf()) {
+            return (float) ($this->estimated_hours ?? 0);
+        }
+
+        $ids = $this->descendantIds()->push($this->id);
+
+        return (float) Issue::query()->whereIn('issues.id', $ids)->visible($viewer)->sum('estimated_hours');
+    }
+
+    /**
      * Redmine 7's Issue#estimated_remaining_hours: the part of the estimate
      * not yet worked off, by the done ratio.
      */
@@ -616,15 +598,7 @@ final class Issue extends Model implements HasMedia
     {
         $user = func_num_args() === 0 ? auth()->user() : $viewer;
 
-        $fields = $this->availableCustomFields();
-
-        if ($user?->is_admin) {
-            return $fields->values();
-        }
-
-        $userRoles = $user ? app(AuthorizationService::class)->rolesFor($user, $this->project) : collect();
-
-        return $fields->filter(fn (CustomField $field) => $field->visibleToRoles($userRoles))->values();
+        return $this->customFieldsVisibleTo($this->availableCustomFields(), $user, fn (): Project => $this->project);
     }
 
     /**

@@ -102,6 +102,21 @@ test('a duplicate relation is rejected', function () {
     ])->assertUnprocessable()->assertJsonValidationErrors(['issue_to_id']);
 });
 
+test('a relation of another type over an existing pair is rejected', function () {
+    $project = Project::factory()->create();
+    $user = apiRelationMember($project);
+    $issue = apiRelationIssue($project);
+    $other = apiRelationIssue($project);
+    IssueRelation::create(['issue_from_id' => $other->id, 'issue_to_id' => $issue->id, 'relation_type' => 'precedes', 'delay' => 0]);
+
+    Passport::actingAs($user);
+
+    $this->postJson("/api/v1/issues/{$issue->id}/relations", [
+        'issue_to_id' => $other->id,
+        'relation_type' => 'blocked',
+    ])->assertUnprocessable()->assertJsonValidationErrors(['issue_to_id']);
+});
+
 test('a cross-project relation is rejected by default', function () {
     $projectA = Project::factory()->create();
     $projectB = Project::factory()->create();
@@ -264,6 +279,20 @@ test('a delay is recorded on a precedes relation but discarded for other types',
     ])->assertCreated()->assertJsonPath('data.delay', null);
 });
 
+test('a precedes relation created without a delay reports a delay of 0, as Redmine stores it', function () {
+    $project = Project::factory()->create();
+    $user = apiRelationMember($project);
+    $issue = apiRelationIssue($project);
+    $target = apiRelationIssue($project);
+
+    Passport::actingAs($user);
+
+    $this->postJson("/api/v1/issues/{$issue->id}/relations", [
+        'issue_to_id' => $target->id,
+        'relation_type' => 'precedes',
+    ])->assertCreated()->assertJsonPath('data.delay', 0);
+});
+
 test('every Redmine relation type is accepted and a reverse one is stored swapped, like reverse_if_needed', function (string $given, string $stored, bool $swapped) {
     $project = Project::factory()->create();
     $user = apiRelationMember($project);
@@ -325,8 +354,14 @@ test('follows keeps its delay on the stored precedes relation and a reverse dupl
     $this->postJson("/api/v1/issues/{$predecessor->id}/relations", ['issue_to_id' => $issue->id, 'relation_type' => 'precedes'])
         ->assertUnprocessable()->assertJsonValidationErrors(['issue_to_id']);
 
+    // Stored as predecessor blocks issue: the same pair, which Redmine's
+    // unique index refuses whatever the type (IssueRelationsController
+    // reports RecordNotUnique as "taken").
     $this->postJson("/api/v1/issues/{$issue->id}/relations", ['issue_to_id' => $predecessor->id, 'relation_type' => 'blocked'])
-        ->assertCreated()->assertJsonPath('data.issue_id', $predecessor->id);
+        ->assertUnprocessable()->assertJsonValidationErrors(['issue_to_id']);
+
+    $this->postJson("/api/v1/issues/{$predecessor->id}/relations", ['issue_to_id' => $issue->id, 'relation_type' => 'blocked'])
+        ->assertCreated()->assertJsonPath('data.issue_id', $issue->id);
 
     expect(IssueRelation::count())->toBe(2);
 });

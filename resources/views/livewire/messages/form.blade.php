@@ -1,11 +1,13 @@
 <?php
 
+use App\Events\MessagePosted;
 use App\Models\Board;
 use App\Models\Message;
 use App\Models\Project;
 use App\Support\Attachments\AttachmentValidationRules;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
@@ -33,7 +35,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public bool $is_locked = false;
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newAttachments = [];
 
     public function mount(Project $project, Board $board, ?Message $message = null): void
@@ -96,7 +98,7 @@ new #[Layout('components.layouts.app')] class extends Component
         }
 
         if ($message->wasRecentlyCreated) {
-            \App\Events\MessagePosted::dispatch($message);
+            MessagePosted::dispatch($message);
         }
 
         $this->redirect(route('messages.show', [$this->project, $this->board, $topic]), navigate: true);
@@ -121,20 +123,7 @@ new #[Layout('components.layouts.app')] class extends Component
             @error('content') <p class="mt-1 text-sm text-danger-bolder">{{ $message }}</p> @enderror
         </div>
 
-        <div>
-            <label for="field-newAttachments" class="block text-sm font-medium text-neutral-700">{{ __('添付ファイル') }}</label>
-            <input id="field-newAttachments" type="file" wire:model="newAttachments" multiple
-                class="mt-1 block w-full text-sm text-neutral-700">
-            @error('newAttachments.*') <p class="mt-1 text-sm text-danger-bolder">{{ $message }}</p> @enderror
-
-            @if ($editingMessage?->attachments()->isNotEmpty())
-                <ul class="mt-2 space-y-1">
-                    @foreach ($editingMessage->attachments() as $media)
-                        <li class="text-sm text-neutral-600">{{ $media->file_name }} ({{ $media->human_readable_size }})</li>
-                    @endforeach
-                </ul>
-            @endif
-        </div>
+        <x-attachment-upload-field :record="$editingMessage" />
 
         @if ($this->canManageFlags)
             <div class="flex gap-6">

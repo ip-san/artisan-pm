@@ -1,14 +1,17 @@
 <?php
 
 use App\Enums\CustomFieldFormat;
+use App\Enums\FilterFieldType;
 use App\Enums\FilterOperator;
 use App\Models\CustomField;
 use App\Models\Issue;
 use App\Models\IssueStatus;
 use App\Models\Project;
 use App\Models\Tracker;
+use App\Support\Query\CallbackFilter;
 use App\Support\Query\IssueFilterFieldRegistry;
 use App\Support\Query\QueryFilterEngine;
+use Illuminate\Database\Eloquent\Builder;
 
 function issueEngine(Project $project): QueryFilterEngine
 {
@@ -70,6 +73,18 @@ test('sorting by a native column orders the results', function () {
     $results = $engine->applySort(Issue::query(), [['subject', 'asc']])->get();
 
     expect($results->pluck('id')->all())->toBe([$early->id, $late->id]);
+});
+
+test('a sort-only field sorts a key whose filter cannot, but never overrides a sortable filter', function () {
+    $project = Project::factory()->create();
+    $low = Issue::factory()->for($project)->create(['subject' => 'B', 'done_ratio' => 10]);
+    $high = Issue::factory()->for($project)->create(['subject' => 'A', 'done_ratio' => 90]);
+    $byDoneRatio = new CallbackFilter('description', 'description', FilterFieldType::Text, [], fn (Builder $query) => $query,
+        sorter: fn (Builder $query, string $direction) => $query->orderBy('done_ratio', $direction));
+    $sortOnly = collect(['description' => $byDoneRatio, 'subject' => $byDoneRatio]);
+
+    expect(issueEngine($project)->applySort(Issue::query(), [['description', 'desc']], $sortOnly)->pluck('id')->all())->toBe([$high->id, $low->id])
+        ->and(issueEngine($project)->applySort(Issue::query(), [['subject', 'desc']], $sortOnly)->pluck('id')->all())->toBe([$low->id, $high->id]);
 });
 
 test('custom field filters only match issues whose value satisfies the operator', function () {

@@ -4,7 +4,6 @@ use App\Models\Project;
 use App\Models\Version;
 use App\Services\VersionService;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Number;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;

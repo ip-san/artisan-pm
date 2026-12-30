@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Issues\SubprojectScope;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -61,7 +62,7 @@ final class TimeEntryFilterFieldRegistry
         $viewer ??= auth()->user();
 
         $fields = self::nativeFields(
-            new NativeColumnFilter('project_id', __('プロジェクト'), 'project_id', FilterFieldType::Select, self::selectOperators(), fn () => $projects->pluck('name', 'id')->all()),
+            new NativeColumnFilter('project_id', __('プロジェクト'), 'project_id', FilterFieldType::Select, self::selectOperators(), fn () => $projects->pluck('name', 'id')->all(), sortUsing: AssociationSort::byName('projects', 'project_id')),
             fn () => $projects->flatMap(fn (Project $project) => $project->users)->unique('id'),
             fn () => $projects->flatMap(fn (Project $project) => $project->activities(includeInactive: true))->unique('id'),
         );
@@ -69,6 +70,35 @@ final class TimeEntryFilterFieldRegistry
         $extraFields = (new TimeEntryExtraFilterFields(fn () => $projects, $viewer, app(AuthorizationService::class)))->fields();
 
         return collect($fields)->concat($extraFields)->keyBy(fn (FilterableField $field) => $field->key());
+    }
+
+    /**
+     * The columns that sort without being a filter: the week (Redmine's
+     * ["tyear", "tweek"]: the calendar year, then the ISO week of the date)
+     * and, where the project filter is subproject_id, the project by name.
+     *
+     * @return Collection<string, FilterableField>
+     */
+    public static function sortOnlyFields(): Collection
+    {
+        return collect([
+            'tweek' => self::sortOnlyField('tweek', __('週'), function (Builder $query, string $direction): Builder {
+                $spentOn = $query->qualifyColumn('spent_on');
+
+                return SqlDialect::isMysqlFamily($query)
+                    ? $query->orderByRaw("YEAR({$spentOn}) {$direction}")->orderByRaw("WEEK({$spentOn}, 3) {$direction}")
+                    : $query->orderByRaw("EXTRACT(YEAR FROM {$spentOn}) {$direction}")->orderByRaw("EXTRACT(WEEK FROM {$spentOn}) {$direction}");
+            }),
+            'project_id' => self::sortOnlyField('project_id', __('プロジェクト'), AssociationSort::byName('projects', 'project_id')),
+        ]);
+    }
+
+    /**
+     * @param  Closure(Builder<*>, string): Builder<*>  $sorter
+     */
+    private static function sortOnlyField(string $key, string $label, Closure $sorter): FilterableField
+    {
+        return new CallbackFilter($key, $label, FilterFieldType::Select, [], fn (Builder $query): Builder => $query, sorter: $sorter);
     }
 
     /**
@@ -88,10 +118,13 @@ final class TimeEntryFilterFieldRegistry
 
         return array_values(array_filter([
             $projectFilter,
-            new NativeColumnFilter('user_id', __('ユーザー'), 'user_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users())),
-            new NativeColumnFilter('author_id', __('作成者'), 'author_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users())),
-            new NativeColumnFilter('activity_id', __('作業分類'), 'activity_id', FilterFieldType::Select, $selectOperators, fn () => $activities()->pluck('name', 'id')->all()),
-            new NativeColumnFilter('spent_on', __('日付'), 'spent_on', FilterFieldType::Date, $dateOperators),
+            new NativeColumnFilter('user_id', __('ユーザー'), 'user_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users()), sortUsing: AssociationSort::user('user_id')),
+            new NativeColumnFilter('author_id', __('作成者'), 'author_id', FilterFieldType::Select, $selectOperators, fn () => User::nameOptions($users()), sortUsing: AssociationSort::user('author_id')),
+            new NativeColumnFilter('activity_id', __('作業分類'), 'activity_id', FilterFieldType::Select, $selectOperators, fn () => $activities()->pluck('name', 'id')->all(), sortUsing: AssociationSort::byPosition('enumerations', 'activity_id')),
+            // Redmine sorts the date by ["spent_on", "created_on"], both in the sort's direction.
+            new NativeColumnFilter('spent_on', __('日付'), 'spent_on', FilterFieldType::Date, $dateOperators, sortUsing: fn (Builder $query, string $direction): Builder => $query
+                ->orderBy($query->qualifyColumn('spent_on'), $direction)
+                ->orderBy($query->qualifyColumn('created_at'), $direction)),
             new NativeColumnFilter('created_at', __('作成日'), 'created_at', FilterFieldType::Date, $dateOperators, storesTime: true),
             new NativeColumnFilter('hours', __('時間'), 'hours', FilterFieldType::Integer, self::integerOperators()),
         ]));

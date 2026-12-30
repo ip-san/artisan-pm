@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\CustomFields\Formats;
 
+use App\Concerns\StoresRecordIdAsCustomFieldValue;
 use App\Enums\CustomFieldFormat;
 use App\Enums\UserStatus;
 use App\Models\CustomField;
 use App\Models\Project;
 use App\Models\User;
-use Illuminate\Validation\Rule;
 
 /**
  * Redmine's "user" field format: the value is a user, chosen from the members
@@ -18,8 +18,7 @@ use Illuminate\Validation\Rule;
  */
 final class UserFormat implements ProjectScopedFormat
 {
-    /** @var array<int, string|null> */
-    private array $names = [];
+    use StoresRecordIdAsCustomFieldValue;
 
     public function key(): CustomFieldFormat
     {
@@ -31,44 +30,9 @@ final class UserFormat implements ProjectScopedFormat
         return __('ユーザー');
     }
 
-    public function storageColumn(): string
+    private function recordName(int $id): ?string
     {
-        return 'value_int';
-    }
-
-    public function prepareValue(mixed $input): mixed
-    {
-        return $input === '' || $input === null ? null : (int) $input;
-    }
-
-    public function castValue(mixed $stored, CustomField $field): mixed
-    {
-        if ($stored === null || $stored === '') {
-            return null;
-        }
-
-        $id = (int) $stored;
-
-        if (! array_key_exists($id, $this->names)) {
-            $this->names[$id] = User::query()->find($id)?->displayName();
-        }
-
-        return $this->names[$id];
-    }
-
-    public function validationRules(CustomField $field): array
-    {
-        return $this->rulesFor($field, null);
-    }
-
-    public function rulesFor(CustomField $field, ?Project $project): array
-    {
-        return ['integer', Rule::in(array_map('intval', array_keys($this->optionsFor($field, $project))))];
-    }
-
-    public function options(CustomField $field): array
-    {
-        return $this->optionsFor($field, null);
+        return User::query()->find($id)?->displayName();
     }
 
     public function optionsFor(CustomField $field, ?Project $project): array

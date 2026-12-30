@@ -242,3 +242,23 @@ test('the global time entry CSV still exports every matching entry', function ()
     $csv = base64_decode($component->effects['download']['content']);
     expect(substr_count($csv, 'csvrow'))->toBe(12);
 });
+
+test('sorting the time entry and user lists returns to the first page', function () {
+    Setting::set('per_page_options', '5,10');
+    $project = Project::factory()->create();
+    $user = pageSizeMember($project, ['view_project', 'view_time_entries']);
+    TimeEntry::factory(12)->for($project)->create(['user_id' => $user->id]);
+
+    $entries = Livewire::actingAs($user)->test('time-entries.index', ['project' => $project])
+        ->set('perPage', 5)
+        ->call('gotoPage', 3)
+        ->call('sortBy', 'hours');
+    expect($entries->get('timeEntries')->currentPage())->toBe(1);
+
+    User::factory(12)->create();
+    $users = Livewire::actingAs(User::factory()->admin()->create())->test('users.index')
+        ->set('perPage', 5)
+        ->call('gotoPage', 2)
+        ->call('sortBy', 'login');
+    expect($users->get('users')->currentPage())->toBe(1);
+});

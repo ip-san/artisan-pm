@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\ImportStatus;
+use App\Concerns\ImportsCsvRows;
 use App\Enums\UserStatus;
 use App\Models\AuthSource;
 use App\Models\CustomField;
@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Models\UserImport;
 use App\Rules\AllowedEmailDomain;
 use App\Rules\UniqueUserValueIgnoringCase;
-use App\Support\Import\CsvReader;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -21,7 +20,6 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -38,17 +36,9 @@ use Throwable;
 final class ImportUsersJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    public int $tries = 1;
-
-    /**
-     * A large CSV can take minutes. Kept under the database queue's
-     * retry_after (660s) and the 15-minute overlap lock of the scheduler's
-     * queue:work (routes/console.php), so no second worker picks the
-     * import up while it is still running. Only enforced where the pcntl
-     * extension is available.
-     */
-    public int $timeout = 600;
+    use ImportsCsvRows {
+        mapped as private mappedCell;
+    }
 
     public function __construct(
         private readonly UserImport $import,
@@ -56,22 +46,13 @@ final class ImportUsersJob implements ShouldQueue
 
     public function handle(): void
     {
-        $this->import->update(['status' => ImportStatus::Processing]);
+        $csv = $this->readImportFile();
 
-        $disk = Storage::disk('local');
-
-        if (! $disk->exists($this->import->file_path)) {
-            $this->import->update([
-                'status' => ImportStatus::Failed,
-                'errors' => [['row' => 0, 'message' => __('アップロードされたファイルが見つかりません。')]],
-            ]);
-
+        if ($csv === null) {
             return;
         }
 
-        ['header' => $header, 'rows' => $rows] = CsvReader::read($disk->path($this->import->file_path));
-
-        $this->import->update(['total_rows' => count($rows)]);
+        ['header' => $header, 'rows' => $rows] = $csv;
 
         $mapping = $this->import->column_mapping;
         $errors = [];
@@ -96,12 +77,7 @@ final class ImportUsersJob implements ShouldQueue
             $this->import->increment('processed_rows');
         }
 
-        $this->import->update([
-            'status' => ImportStatus::Completed,
-            'imported_count' => $imported,
-            'failed_count' => count($errors),
-            'errors' => $errors,
-        ]);
+        $this->completeImport($imported, $errors);
     }
 
     /**
@@ -193,25 +169,15 @@ final class ImportUsersJob implements ShouldQueue
     }
 
     /**
+     * The mapped cell, a blank one read as not given.
+     *
      * @param  array<string, mixed>  $record
      * @param  array<string, string>  $mapping
      */
     private function mapped(array $record, array $mapping, string $field): ?string
     {
-        $column = $mapping[$field] ?? null;
-
-        if ($column === null || ! array_key_exists($column, $record)) {
-            return null;
-        }
-
-        $value = $record[$column];
-        $value = $value === null ? null : trim((string) $value);
+        $value = $this->mappedCell($record, $mapping, $field);
 
         return $value === '' ? null : $value;
-    }
-
-    public function failed(Throwable $e): void
-    {
-        $this->import->update(['status' => ImportStatus::Failed]);
     }
 }

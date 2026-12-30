@@ -1,9 +1,9 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
 use App\Models\CustomField;
 use App\Models\Document;
 use App\Models\Project;
-use App\Services\AttachmentService;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -11,12 +11,11 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
+
     public Project $project;
 
     public Document $document;
-
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
 
     public function mount(Project $project, Document $document): void
     {
@@ -25,9 +24,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->project = $project;
         $this->document = $document->load('category');
 
-        foreach ($this->document->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -36,12 +33,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function customFieldDisplayValues(): Collection
     {
-        return $this->document->relevantCustomFields()->map(fn (CustomField $field) => [
-            'field' => $field,
-            'value' => $field->multiple
-                ? $this->document->customFieldValues->where('custom_field_id', $field->id)->map(fn ($v) => $v->displayValue())->join(', ')
-                : $this->document->customDisplayValue($field),
-        ]);
+        return $this->document->customFieldDisplayValues();
     }
 
     public function delete(): void
@@ -53,19 +45,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->redirect(route('documents.index', $this->project), navigate: true);
     }
 
-    /**
-     * Matches Redmine's Attachment#description — see the same feature on
-     * issues.show for the reasoning behind reading from the bound array
-     * rather than taking the value as a parameter.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): Document
     {
-        $this->authorize('update', $this->document);
-
-        $media = $this->document->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
+        return $this->document;
     }
 }; ?>
 
@@ -124,16 +106,7 @@ new #[Layout('components.layouts.app')] class extends Component
                     <x-download-count :media="$media" />
 <x-attachment-preview-link :media="$media" />
                 </div>
-                @can('update', $document)
-                    <div class="mt-1 flex items-center gap-2">
-                        <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                            class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                        <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                            class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                    </div>
-                @elseif ($media->getCustomProperty('description'))
-                    <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                @endcan
+                <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $document)" />
             </li>
         @empty
             <li class="text-sm text-neutral-500">{{ __('添付ファイルはありません。') }}</li>

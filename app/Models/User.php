@@ -367,23 +367,34 @@ final class User extends Authenticatable implements HasLocalePreference, HasMedi
     public function scopeSortedByFormat(Builder $query): Builder
     {
         $table = $this->getTable();
-        $hasParts = "(COALESCE({$table}.firstname, '') <> '' AND COALESCE({$table}.lastname, '') <> '')";
 
-        foreach (self::orderFieldsForFormat() as $position => $field) {
-            $expression = match ($field) {
-                'name' => "{$table}.name",
-                'login' => "COALESCE(NULLIF({$table}.login, ''), {$table}.name)",
-                // Without both parts the user is named (and sorted) by
-                // `name`; only the first field falls back, the second is empty.
-                default => $position === 0
-                    ? "CASE WHEN {$hasParts} THEN {$table}.{$field} ELSE {$table}.name END"
-                    : "CASE WHEN {$hasParts} THEN {$table}.{$field} ELSE '' END",
-            };
-
-            $query->orderByRaw("LOWER({$expression})");
+        foreach (self::orderExpressionsForFormat($table) as $expression) {
+            $query->orderByRaw($expression);
         }
 
         return $query->orderBy("{$table}.id");
+    }
+
+    /**
+     * The SQL expressions, over the users table (or alias) $table, that
+     * order users by {@see self::orderFieldsForFormat()} case-insensitively
+     * — Redmine's User.fields_for_order_statement.
+     *
+     * @return list<string>
+     */
+    public static function orderExpressionsForFormat(string $table = 'users'): array
+    {
+        $hasParts = "(COALESCE({$table}.firstname, '') <> '' AND COALESCE({$table}.lastname, '') <> '')";
+
+        return array_map(fn (string $field, int $position): string => 'LOWER('.match ($field) {
+            'name' => "{$table}.name",
+            'login' => "COALESCE(NULLIF({$table}.login, ''), {$table}.name)",
+            // Without both parts the user is named (and sorted) by
+            // `name`; only the first field falls back, the second is empty.
+            default => $position === 0
+                ? "CASE WHEN {$hasParts} THEN {$table}.{$field} ELSE {$table}.name END"
+                : "CASE WHEN {$hasParts} THEN {$table}.{$field} ELSE '' END",
+        }.')', self::orderFieldsForFormat(), array_keys(self::orderFieldsForFormat()));
     }
 
     /**

@@ -61,7 +61,7 @@ test('copying with subtasks duplicates the whole tree under the copied parent', 
     expect($child->fresh()->parent_id)->toBe($root->id);
 });
 
-test('subtasks are not copied unless asked, and never get a copied_to relation', function () {
+test('subtasks are not copied unless asked', function () {
     ['source' => $source, 'target' => $target, 'tracker' => $tracker, 'actor' => $actor] = subtaskCopySetup();
     $root = subtaskCopyIssue($source, $tracker);
     subtaskCopyIssue($source, $tracker, ['parent_id' => $root->id]);
@@ -70,8 +70,31 @@ test('subtasks are not copied unless asked, and never get a copied_to relation',
     expect(Issue::query()->where('project_id', $target->id)->count())->toBe(1);
 
     app(IssueCopier::class)->copy($root, $target, $tracker->id, $actor, copySubtasks: true);
-    expect(Issue::query()->where('project_id', $target->id)->count())->toBe(3)
-        ->and($root->relationsFrom()->count())->toBe(2);
+    expect(Issue::query()->where('project_id', $target->id)->count())->toBe(3);
+});
+
+test('each copied subtask links back to its own source and journalizes it, as Redmine', function () {
+    ['source' => $source, 'tracker' => $tracker, 'actor' => $actor] = subtaskCopySetup();
+    $root = subtaskCopyIssue($source, $tracker);
+    $child = subtaskCopyIssue($source, $tracker, ['parent_id' => $root->id]);
+
+    $copy = app(IssueCopier::class)->copy($root, $source, $tracker->id, $actor, copySubtasks: true);
+    $childCopy = Issue::query()->where('parent_id', $copy->id)->sole();
+
+    expect($root->relationsFrom()->sole()->issue_to_id)->toBe($copy->id)
+        ->and($child->relationsFrom()->sole()->issue_to_id)->toBe($childCopy->id)
+        ->and($child->journals()->with('details')->sole()->details->sole()->prop_key)->toBe('copied_to');
+});
+
+test('copied subtasks are not linked when the copy is not', function () {
+    ['source' => $source, 'tracker' => $tracker, 'actor' => $actor] = subtaskCopySetup();
+    $root = subtaskCopyIssue($source, $tracker);
+    $child = subtaskCopyIssue($source, $tracker, ['parent_id' => $root->id]);
+
+    app(IssueCopier::class)->copy($root, $source, $tracker->id, $actor, copySubtasks: true, linkCopy: false);
+
+    expect($root->relationsFrom()->count())->toBe(0)
+        ->and($child->relationsFrom()->count())->toBe(0);
 });
 
 test('a subtask whose tracker the target project does not use is skipped with its subtree', function () {

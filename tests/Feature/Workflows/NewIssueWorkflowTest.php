@@ -70,10 +70,16 @@ test('another role\'s row and another tracker\'s row are ignored', function () {
     expect(app(WorkflowService::class)->initialStatuses($project, $tracker, $user)->pluck('name')->all())->toBe(['New']);
 });
 
-test('an administrator may start in any status', function () {
-    ['project' => $project, 'tracker' => $tracker] = newIssueWorkflow();
+test('an administrator starts in the statuses any role\'s new issue row allows', function () {
+    ['project' => $project, 'tracker' => $tracker, 'role' => $role, 'statuses' => $s] = newIssueWorkflow();
+    $admin = User::factory()->admin()->create();
 
-    expect(app(WorkflowService::class)->initialStatuses($project, $tracker, User::factory()->admin()->create())->pluck('name')->all())->toBe(['New', 'Assigned', 'Draft']);
+    // No role has a row: the tracker default only, as for anyone else.
+    expect(app(WorkflowService::class)->initialStatuses($project, $tracker, $admin)->pluck('name')->all())->toBe(['New']);
+
+    // The admin is no member of the project, yet follows every role's rows.
+    newIssueRow($tracker, $role, $s['draft']);
+    expect(app(WorkflowService::class)->initialStatuses($project, $tracker, $admin)->pluck('name')->all())->toBe(['Draft']);
 });
 
 test('the create form offers a status choice only when there is one', function () {

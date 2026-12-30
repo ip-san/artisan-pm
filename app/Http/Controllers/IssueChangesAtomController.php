@@ -13,6 +13,7 @@ use App\Models\Query as SavedQuery;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\Authorization\AuthorizationService;
+use App\Support\Feeds\AtomResponse;
 use App\Support\Feeds\JournalFeedEntries;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Query\CustomFieldVisibility;
@@ -83,14 +84,12 @@ final class IssueChangesAtomController extends Controller
 
         $journals = $entries->visible($journals, $user, $customFields)->take(self::LIMIT)->values();
 
-        $xml = view('feeds.issue-changes', [
+        return AtomResponse::make('feeds.issue-changes', [
             'journals' => $journals,
             'title' => ($project !== null ? $project->name : (string) Setting::get('app_title', config('app.name'))).': '.__('変更の詳細'),
             'alternateUrl' => $project !== null ? route('issues.index', $project) : route('issues.global-index'),
             'details' => fn (Journal $journal) => $entries->describe($journal, $customFields, $visibility),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 
     /**

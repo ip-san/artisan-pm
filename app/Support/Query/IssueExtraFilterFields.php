@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Support\Query;
 
 use App\Concerns\BuildsQueryFilterConditions;
-use App\Enums\CustomFieldFormat;
 use App\Enums\CustomizableType;
 use App\Enums\FilterFieldType;
 use App\Enums\FilterOperator;
@@ -20,8 +19,6 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Version;
 use App\Services\SearchService;
-use App\Support\Authorization\AuthorizationService;
-use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
@@ -46,22 +43,8 @@ final class IssueExtraFilterFields
     /** @var array<string, Collection<int, int>> */
     private array $projectIdsByPermission = [];
 
-    /** @var ?Collection<int, Project> */
-    private ?Collection $resolvedScopeProjects = null;
-
     /** @var ?array<int, string> */
     private ?array $visibleProjectOptions = null;
-
-    /**
-     * @param  Closure(): Collection<int, Project>  $scopeProjects  the projects whose issues the list covers, resolved only when a filter needs them
-     * @param  ?Project  $listProject  the project whose list it is, null for the cross-project list
-     */
-    public function __construct(
-        private readonly Closure $scopeProjects,
-        private readonly ?User $viewer,
-        private readonly AuthorizationService $authorization,
-        private readonly ?Project $listProject = null,
-    ) {}
 
     /**
      * @return array<int, FilterableField>
@@ -824,20 +807,13 @@ final class IssueExtraFilterFields
      */
     private function relatedCustomFieldFilters(): array
     {
-        $fields = CustomField::query()
-            ->whereIn('customized_type', [CustomizableType::Project, CustomizableType::User, CustomizableType::Version])
-            ->where('is_filter', true)
-            ->where('field_format', '!=', CustomFieldFormat::Attachment)
-            ->with(['projects', 'roles'])
-            ->orderBy('position')
-            ->get();
+        $fields = $this->filterableCustomFields([CustomizableType::Project, CustomizableType::User, CustomizableType::Version]);
 
         if ($fields->isEmpty()) {
             return [];
         }
 
         $visibility = CustomFieldVisibility::for($this->viewer);
-        $projects = $this->scopeProjects();
         $filters = [];
 
         foreach ($fields as $field) {
@@ -860,8 +836,7 @@ final class IssueExtraFilterFields
                 continue;
             }
 
-            $applicable = $projects->filter(fn (Project $project) => $field->appliesToProject($project))->values();
-            $visibleIds = $visibility->visibleProjectIds($field, $applicable) ?? $applicable->pluck('id')->all();
+            $visibleIds = $this->visibleScopeProjectIds($field, $visibility);
 
             if ($visibleIds !== []) {
                 $filters[] = $this->projectCustomField($field, $visibleIds);

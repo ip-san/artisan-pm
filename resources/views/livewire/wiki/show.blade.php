@@ -1,13 +1,13 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
+use App\Concerns\ManagesWatchers;
 use App\Models\Project;
-use App\Models\User;
 use App\Models\WikiPage;
-use App\Services\AttachmentService;
-use App\Services\WatcherService;
 use App\Services\WikiPageService;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Markdown\WikiSectionEditLinkInjector;
+use App\Support\Wiki\WikiHtmlExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -19,16 +19,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
+    use ManagesWatchers;
+
     public Project $project;
 
     public WikiPage $wikiPage;
-
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
-
-    public ?int $newWatcherId = null;
-
-    public string $watcherSearch = '';
 
     public ?int $moveToProjectId = null;
 
@@ -42,9 +38,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->project = $project;
         $this->wikiPage = $wikiPage->load(['parent', 'currentVersion.author']);
 
-        foreach ($this->wikiPage->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -75,22 +69,7 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $this->authorize('export', $this->wikiPage);
 
-        $body = app(WikiMarkdownRenderer::class)->render($this->wikiPage->currentVersion?->text ?? '', $this->project, $this->wikiPage->attachments(), $this->wikiPage);
-        $title = e($this->wikiPage->title);
-
-        $html = <<<HTML
-            <!DOCTYPE html>
-            <html lang="ja">
-            <head>
-            <meta charset="UTF-8">
-            <title>{$title}</title>
-            </head>
-            <body>
-            <h1>{$title}</h1>
-            {$body}
-            </body>
-            </html>
-            HTML;
+        $html = WikiHtmlExport::document($this->wikiPage, $this->project);
 
         return response()->streamDownload(
             fn () => print ($html),
@@ -165,53 +144,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->wikiPage->update(['is_protected' => ! $this->wikiPage->is_protected]);
     }
 
-    public function toggleWatch(): void
+    protected function watchable(): WikiPage
     {
-        $this->authorize('watch', $this->wikiPage);
-
-        app(WatcherService::class)->toggle($this->wikiPage, auth()->user());
-
-        $this->wikiPage->unsetRelation('watchers');
-    }
-
-    /**
-     * @return Collection<int, User>
-     */
-    #[Computed]
-    public function watcherCandidates(): Collection
-    {
-        return app(WatcherService::class)->candidates($this->project->users, $this->wikiPage->watchers->pluck('user_id'), $this->watcherSearch);
-    }
-
-    public function pickWatcher(int $userId): void
-    {
-        $this->newWatcherId = $userId;
-        $this->addWatcher();
-    }
-
-    public function addWatcher(): void
-    {
-        $this->authorize('addWatchers', $this->wikiPage);
-
-        $data = $this->validate([
-            'newWatcherId' => ['required', Rule::exists('members', 'user_id')->where('project_id', $this->project->id)],
-        ]);
-
-        app(WatcherService::class)->add($this->wikiPage, (int) $data['newWatcherId']);
-
-        $this->reset('newWatcherId');
-        $this->wikiPage->unsetRelation('watchers');
-        unset($this->watcherCandidates);
-    }
-
-    public function removeWatcher(int $userId): void
-    {
-        $this->authorize('deleteWatchers', $this->wikiPage);
-
-        app(WatcherService::class)->remove($this->wikiPage, $userId);
-
-        $this->wikiPage->unsetRelation('watchers');
-        unset($this->watcherCandidates);
+        return $this->wikiPage;
     }
 
     public function delete(): void
@@ -262,19 +197,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->wikiPage->attachments()->firstWhere('id', $mediaId)?->delete();
     }
 
-    /**
-     * Matches Redmine's Attachment#description — see the same feature on
-     * issues.show for the reasoning behind reading from the bound array
-     * rather than taking the value as a parameter.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): WikiPage
     {
-        $this->authorize('update', $this->wikiPage);
-
-        $media = $this->wikiPage->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
+        return $this->wikiPage;
     }
 }; ?>
 
@@ -364,36 +289,12 @@ new #[Layout('components.layouts.app')] class extends Component
     </div>
 
     @if (auth()->user()?->can('viewWatchers', $wikiPage) && ($wikiPage->watchers->isNotEmpty() || auth()->user()?->can('addWatchers', $wikiPage)))
-        <h2 class="mt-4 text-sm font-semibold text-neutral-900 mb-2">{{ __('ウォッチャー (:count)', ['count' => $wikiPage->watchers->count()]) }}</h2>
-        <ul class="mb-3 flex flex-wrap gap-2">
-            @foreach ($wikiPage->watchers as $watcher)
-                <li class="flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-xs text-neutral-700">
-                    {{ $watcher->user->displayName() }}
-                    @can('deleteWatchers', $wikiPage)
-                        <button wire:click="removeWatcher({{ $watcher->user_id }})" class="text-neutral-500 hover:text-danger-bolder" title="{{ __('ウォッチャーから削除') }}">×</button>
-                    @endcan
-                </li>
-            @endforeach
-        </ul>
-
-        @can('addWatchers', $wikiPage)
-            @if ($watcherSearch !== '' || $this->watcherCandidates->isNotEmpty())
-                <div class="mb-4  relative" data-watcher-search>
-                    <input type="text" wire:model.live.debounce.250ms="watcherSearch" placeholder="{{ __('ウォッチャーを追加(名前・メールで検索)...') }}"
-                        class="block w-72 rounded-md border-neutral-300 shadow-sm text-sm">
-                    <ul class="mt-1 max-h-48 w-72 overflow-y-auto rounded-md border border-neutral-200 bg-surface text-sm shadow-sm">
-                        @foreach ($this->watcherCandidates as $candidate)
-                            <li wire:key="watcher-candidate-{{ $candidate->id }}">
-                                <button type="button" wire:click="pickWatcher({{ $candidate->id }})" class="block w-full px-3 py-1.5 text-left text-neutral-700 hover:bg-neutral-100">
-                                    {{ $candidate->displayName() }} <span class="text-xs text-neutral-500">{{ $candidate->email }}</span>
-                                </button>
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-                @error('newWatcherId') <p class="-mt-2 mb-4 text-sm text-danger-bolder">{{ $message }}</p> @enderror
-            @endif
-        @endcan
+        @php $canAddWatchers = \Illuminate\Support\Facades\Gate::check('addWatchers', $wikiPage); @endphp
+        <x-watcher-list :watchers="$wikiPage->watchers"
+            :can-delete="\Illuminate\Support\Facades\Gate::check('deleteWatchers', $wikiPage)"
+            :can-add="$canAddWatchers"
+            :search="$watcherSearch"
+            :candidates="$canAddWatchers ? $this->watcherCandidates : collect()" class="mt-4" />
     @endif
 
     @php $attachments = $wikiPage->attachments(); @endphp
@@ -402,35 +303,13 @@ new #[Layout('components.layouts.app')] class extends Component
         <ul class="mb-4 space-y-1">
             @foreach ($attachments as $media)
                 <li class="py-1 text-sm" wire:key="wiki-attachment-{{ $media->id }}">
-                    <div class="flex items-center justify-between">
-                        <span class="flex items-center gap-2">
-                            <x-attachment-thumbnail :media="$media" />
-                            <a href="{{ route('attachments.show', $media) }}" target="_blank" rel="noopener noreferrer" class="text-brand-bold hover:underline">
-                                {{ $media->file_name }}
-                            </a>
-                        </span>
-                        <span class="flex items-center gap-2">
-                            <span class="text-neutral-500">{{ $media->human_readable_size }}</span>
-                            <x-download-count :media="$media" />
-<x-attachment-preview-link :media="$media" />
-                            @can('deleteAttachment', $wikiPage)
-                                <button wire:click="deleteAttachment({{ $media->id }})" wire:confirm="{{ __('この添付ファイルを削除しますか?') }}"
-                                    class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
-                            @endcan
-                        </span>
-                    </div>
-                    @can('update', $wikiPage)
-                        <div class="mt-1 flex items-center gap-2">
-                            <input type="text" wire:model="attachmentDescriptions.{{ $media->id }}" placeholder="{{ __('説明(任意)') }}"
-                                class="block w-full rounded-md border-neutral-300 text-xs shadow-sm">
-                            <button wire:click="updateAttachmentDescription({{ $media->id }})"
-                                class="shrink-0 text-xs text-brand-bold hover:underline">{{ __('保存') }}</button>
-                        </div>
-                    @else
-                        @if ($media->getCustomProperty('description'))
-                            <p class="mt-1 text-xs text-neutral-500">{{ $media->getCustomProperty('description') }}</p>
-                        @endif
-                    @endcan
+                    <x-attachment-row :media="$media">
+                        @can('deleteAttachment', $wikiPage)
+                            <button wire:click="deleteAttachment({{ $media->id }})" wire:confirm="{{ __('この添付ファイルを削除しますか?') }}"
+                                class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
+                        @endcan
+                    </x-attachment-row>
+                    <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $wikiPage)" />
                 </li>
             @endforeach
         </ul>

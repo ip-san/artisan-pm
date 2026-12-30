@@ -9,7 +9,11 @@ use App\Enums\CustomFieldFormat;
 use App\Enums\CustomizableType;
 use App\Models\CustomField;
 use App\Models\CustomFieldValue;
+use App\Models\Project;
+use App\Models\User;
 use App\Support\Attachments\AttachmentFieldValue;
+use App\Support\Authorization\AuthorizationService;
+use Closure;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Collection;
 use Spatie\MediaLibrary\HasMedia;
@@ -42,6 +46,26 @@ trait HasCustomFields
      */
     abstract public function relevantCustomFields(): Collection;
 
+    /**
+     * $fields narrowed to the ones $user's role(s) in a project may see:
+     * admins see them all, and so does anyone when a field has no role
+     * restriction. $project is only called when the roles are needed.
+     *
+     * @param  Collection<int, CustomField>  $fields
+     * @param  Closure(): Project  $project
+     * @return Collection<int, CustomField>
+     */
+    protected function customFieldsVisibleTo(Collection $fields, ?User $user, Closure $project): Collection
+    {
+        if ($user?->is_admin) {
+            return $fields->values();
+        }
+
+        $userRoles = $user ? app(AuthorizationService::class)->rolesFor($user, $project()) : collect();
+
+        return $fields->filter(fn (CustomField $field) => $field->visibleToRoles($userRoles))->values();
+    }
+
     public function customFieldValueFor(CustomField $field): ?CustomFieldValue
     {
         return $this->customFieldValues->firstWhere('custom_field_id', $field->id);
@@ -58,6 +82,22 @@ trait HasCustomFields
     public function customDisplayValue(CustomField $field): mixed
     {
         return $this->customFieldValueFor($field)?->displayValue();
+    }
+
+    /**
+     * Each relevant custom field with its value as a detail page shows it,
+     * a multi-value field's values joined with commas.
+     *
+     * @return Collection<int, array{field: CustomField, value: mixed}>
+     */
+    public function customFieldDisplayValues(): Collection
+    {
+        return $this->relevantCustomFields()->map(fn (CustomField $field) => [
+            'field' => $field,
+            'value' => $field->multiple
+                ? $this->customFieldValues->where('custom_field_id', $field->id)->map(fn (CustomFieldValue $value) => $value->displayValue())->join(', ')
+                : $this->customDisplayValue($field),
+        ]);
     }
 
     /**

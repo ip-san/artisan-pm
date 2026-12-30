@@ -47,10 +47,10 @@ new #[Layout('components.layouts.app')] class extends Component
         return null;
     }
 
-    /**
-     * Each project's own view_gantt already narrowed what is drawn.
-     */
-    protected function authorizeGanttExport(): void {}
+    protected function authorizeGanttExport(): void
+    {
+        $this->authorize('viewGanttGlobally');
+    }
 
     protected function exportBaseName(): string
     {
@@ -64,6 +64,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function mount(): void
     {
+        $this->authorize('viewGanttGlobally');
+
         $this->mountGanttChart();
     }
 
@@ -107,23 +109,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $service = app(GanttService::class);
         $trees = $service->issueTreesByProject($visibleIssues, $matchedIds)->filter(fn (Collection $tree) => $tree->isNotEmpty());
 
-        $milestones = $service->milestonesByProject($trees);
-        $lines = collect();
-
-        foreach ($this->projectTree($trees->keys()) as [$project, $depth]) {
-            $lines->push(['kind' => 'project', 'depth' => $depth, 'project' => $project]);
-            $tree = $trees->get($project->id, collect());
-
-            foreach ($tree as $row) {
-                $lines->push(['kind' => 'issue', 'depth' => $depth + 1 + $row->depth, 'project' => $project, 'row' => $row]);
-            }
-
-            foreach ($milestones->get($project->id, collect()) as $version) {
-                $lines->push(['kind' => 'version', 'depth' => $depth + 1, 'project' => $project, 'version' => $version]);
-            }
-        }
-
-        return $lines;
+        return $this->projectHeadedLines($trees, $service->milestonesByProject($trees), $this->projectTree($trees->keys()));
     }
 
     /**
@@ -143,17 +129,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public function rowsTruncated(): bool
     {
         return $this->allLines->count() > $this->lines->count();
-    }
-
-    /**
-     * The issue rows drawn.
-     *
-     * @return Collection<int, GanttRow>
-     */
-    #[Computed]
-    public function rows(): Collection
-    {
-        return $this->lines->where('kind', 'issue')->pluck('row')->values();
     }
 
     public function applyFilters(): void
@@ -196,14 +171,7 @@ new #[Layout('components.layouts.app')] class extends Component
     <div class="mb-6 flex items-center justify-between">
         <h1 class="text-xl font-semibold text-neutral-900">{{ __('ガントチャート(全プロジェクト)') }}</h1>
         @unless ($this->chart->isEmpty())
-            <div class="flex gap-2">
-                <button wire:click="exportPdf" class="btn btn-secondary">
-                    PDF
-                </button>
-                <button wire:click="exportPng" class="btn btn-secondary">
-                    PNG
-                </button>
-            </div>
+            <x-gantt.export-buttons />
         @endunless
     </div>
 
@@ -211,61 +179,18 @@ new #[Layout('components.layouts.app')] class extends Component
         <p class="mb-4 rounded-md border border-danger-subtler bg-danger-subtlest px-4 py-2 text-sm text-danger-bolder" role="alert">{{ $message }}</p>
     @enderror
 
-    <div class="mb-4 rounded-md border border-neutral-200 bg-surface p-4">
-        <x-query-filter-builder :engine="$this->engine" :active-filter-keys="$activeFilterKeys" :filter-operators="$filterOperators" />
+    <x-query-filter-panel :engine="$this->engine" :active-filter-keys="$activeFilterKeys" :filter-operators="$filterOperators" />
 
-        <div class="mt-3">
-            <button wire:click="applyFilters" class="btn btn-primary">
-                {{ __('絞り込み適用') }}
-            </button>
-        </div>
-    </div>
+    <x-saved-query-bar data-gantt-saved-queries
+        :saved-queries="$this->savedQueries"
+        :can-save="$this->canSaveQueries"
+        :show-save-form="$showSaveForm"
+        :can-manage-public-queries="$showSaveForm && $this->canManagePublicQueries"
+        :visibility="$newQueryVisibility"
+        :roles="$showSaveForm ? $this->availableRoles : collect()"
+        :editing="$editingQueryId !== null" />
 
-    <div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-gantt-saved-queries>
-        <span class="text-neutral-500">{{ __('保存済みクエリ:') }}</span>
-        @forelse ($this->savedQueries as $savedQuery)
-            <x-saved-query-pill :query="$savedQuery" />
-        @empty
-            <span class="text-neutral-500">{{ __('なし') }}</span>
-        @endforelse
-        @if ($this->canSaveQueries)
-            <button wire:click="$toggle('showSaveForm')" class="ml-2 text-sm text-brand-bold hover:underline">{{ __('クエリを保存') }}</button>
-        @endif
-    </div>
-    @if ($showSaveForm)
-        <div class="mb-4">
-            <x-saved-query-save-form
-                :can-manage-public-queries="$this->canManagePublicQueries"
-                :visibility="$newQueryVisibility"
-                :roles="$this->availableRoles"
-                :editing="$editingQueryId !== null" />
-        </div>
-    @endif
-
-    <div class="mb-2 flex flex-wrap items-center gap-2 text-sm text-neutral-700" data-gantt-zoom-controls>
-        <span>{{ __('ズーム') }}</span>
-        <button type="button" wire:click="zoomOut" @disabled($zoom <= 1) class="btn btn-secondary px-2.5" title="{{ __('縮小') }}">−</button>
-        <button type="button" wire:click="zoomIn" @disabled($zoom >= 4) class="btn btn-secondary px-2.5" title="{{ __('拡大') }}">+</button>
-
-        <span class="ml-4">{{ __('表示期間:') }}</span>
-        <input type="number" wire:model="yearFrom" placeholder="{{ __('年') }}" class="w-20 rounded-md border-neutral-300 text-sm" data-gantt-year-from>
-        <input type="number" min="1" max="12" wire:model="monthFrom" placeholder="{{ __('月') }}" class="w-16 rounded-md border-neutral-300 text-sm" data-gantt-month-from>
-        <input type="number" min="1" max="{{ GanttSettings::periodMonthsCeiling() }}" wire:model="months" placeholder="{{ __('か月数') }}" class="w-20 rounded-md border-neutral-300 text-sm" data-gantt-months>
-        <button type="button" wire:click="applyFilters" class="btn btn-secondary px-2.5">{{ __('適用') }}</button>
-
-        <label class="ml-4 flex items-center gap-1">
-            <input type="checkbox" wire:model.live="drawRelations" class="rounded border-neutral-300" data-gantt-draw-relations>
-            {{ __('関連課題の線') }}
-        </label>
-        <label class="flex items-center gap-1">
-            <input type="checkbox" wire:model.live="drawProgress" class="rounded border-neutral-300" data-gantt-draw-progress>
-            {{ __('進捗率の表示') }}
-        </label>
-        <label class="flex items-center gap-1">
-            <input type="checkbox" wire:model.live="drawSelectedColumns" class="rounded border-neutral-300" data-gantt-draw-selected-columns>
-            {{ __('選択した列を表示') }}
-        </label>
-    </div>
+    <x-gantt.controls :zoom="$zoom" />
 
     @if ($this->chart->isEmpty())
         <p class="text-sm text-neutral-500">{{ __('開始日・期日が設定された課題がありません。') }}</p>

@@ -5,12 +5,13 @@ use App\Models\WikiPage;
 use App\Services\WikiPageService;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Wiki\WikiExportFilename;
+use App\Support\Wiki\WikiHtmlExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
@@ -71,7 +72,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * unique per project, but two can still map to the same file name
      * once sanitized, so those get a (1), (2)… suffix like Redmine's.
      */
-    public function exportZip(string $format): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    public function exportZip(string $format): BinaryFileResponse
     {
         $this->authorize('exportAll', [WikiPage::class, $this->project]);
 
@@ -104,22 +105,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return $page->currentVersion?->text ?? '';
         }
 
-        $title = e($page->title);
-        $body = app(WikiMarkdownRenderer::class)->render($page->currentVersion?->text ?? '', $this->project, $page->attachments(), $page);
-
-        return <<<HTML
-            <!DOCTYPE html>
-            <html lang="ja">
-            <head>
-            <meta charset="UTF-8">
-            <title>{$title}</title>
-            </head>
-            <body>
-            <h1>{$title}</h1>
-            {$body}
-            </body>
-            </html>
-            HTML;
+        return WikiHtmlExport::document($page, $this->project);
     }
 
     /**

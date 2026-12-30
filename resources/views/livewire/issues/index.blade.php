@@ -4,12 +4,15 @@ use App\Concerns\SelectsPageSize;
 use App\Concerns\InteractsWithQueryFilters;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\ReordersColumns;
+use App\CustomFields\Formats\AttachmentFormat;
+use App\CustomFields\Formats\ProjectScopedFormat;
+use App\Enums\CustomFieldFormat;
 use App\Enums\EnumerationType;
-use App\Enums\FilterOperator;
 use App\Enums\IssueTimeEntryDisposition;
 use App\Enums\QueryType;
 use App\Models\CustomField;
 use App\Models\Enumeration;
+use App\Models\Group;
 use App\Models\Issue;
 use App\Models\IssueRelation;
 use App\Models\IssueCategory;
@@ -25,15 +28,21 @@ use App\Services\IssueService;
 use App\Services\WorkflowService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Format\DateTimes;
+use App\Support\Format\Hours;
+use App\Support\Issues\IssueColumns;
+use App\Support\Issues\VisibleJournals;
+use App\Support\Pagination\PageSize;
+use App\Support\Query\ColumnSort;
+use App\Support\Query\FilterableField;
 use App\Support\Query\IssueFilterFieldRegistry;
+use App\Support\Query\IssueSortOnlyFields;
 use App\Support\Query\ListQueryString;
 use App\Support\Export\ExportLimit;
 use App\Support\Issues\AssigneeChoice;
 use App\Support\Issues\ContextMenuCustomFields;
 use App\Support\Issues\CopyOptions;
 use App\Support\Issues\SubprojectScope;
-use App\Support\Query\CustomFieldFilter;
-use App\Support\Query\CustomFieldVisibility;
 use App\Support\Query\DefaultIssueQuery;
 use App\Support\Query\ListDefaults;
 use App\Support\Query\QueryFilterEngine;
@@ -41,10 +50,12 @@ use App\Support\Query\SqlDialect;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Number;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -52,6 +63,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The issue list — Redmine's IssuesController#index, of one project (with
@@ -67,45 +79,15 @@ new #[Layout('components.layouts.app')] class extends Component
     use WithPagination;
 
     /**
-     * Native columns selectable for display/CSV export. Custom fields
-     * join these in availableColumns(), keyed cf_{id} — the same key
-     * convention the filter engine uses.
+     * Native columns selectable for display/CSV export (IssueColumns).
+     * Custom fields join these in availableColumns(), keyed cf_{id} — the
+     * same key convention the filter engine uses.
      *
      * @return array<string, string>
      */
     public static function displayColumns(): array
     {
-        return [
-            'tracker_id' => __('トラッカー'),
-            'status_id' => __('ステータス'),
-            'priority_id' => __('優先度'),
-            'subject' => __('題名'),
-            'category_id' => __('カテゴリ'),
-            'assigned_to_id' => __('担当者'),
-            'author_id' => __('作成者'),
-            'fixed_version_id' => __('対象バージョン'),
-            'start_date' => __('開始日'),
-            'due_date' => __('期日'),
-            'created_at' => __('作成日'),
-            'done_ratio' => __('進捗率'),
-            'relations' => __('関連するチケット'),
-            'attachments' => __('添付ファイル'),
-            'watchers' => __('ウォッチャー'),
-            'estimated_hours' => __('予定工数'),
-            'total_estimated_hours' => __('合計予定工数'),
-            'estimated_remaining_hours' => __('残り工数'),
-            'spent_hours' => __('作業時間'),
-            'total_spent_hours' => __('合計作業時間'),
-            'project_id' => __('プロジェクト'),
-            'parent_id' => __('親課題'),
-            'parent_subject' => __('親課題の題名'),
-            'updated_at' => __('更新日'),
-            'closed_on' => __('終了日'),
-            'last_updated_by' => __('最終更新者'),
-            'is_private' => __('非公開'),
-            'description' => __('説明'),
-            'last_notes' => __('最新のコメント'),
-        ];
+        return IssueColumns::native();
     }
 
     /**
@@ -117,13 +99,13 @@ new #[Layout('components.layouts.app')] class extends Component
     public const array BLOCK_COLUMNS = ['description', 'last_notes'];
 
     /**
-     * The hour columns computed from other data rather than stored on the
-     * issue: they cannot be sorted in SQL, so their headings are not
-     * sort buttons.
+     * The columns Redmine's IssueQuery gives no `sortable` statement: their
+     * headings are not sort buttons and the 2nd/3rd sort levels do not
+     * offer them.
      *
      * @var array<int, string>
      */
-    public const array COMPUTED_HOUR_COLUMNS = ['total_estimated_hours', 'estimated_remaining_hours', 'spent_hours', 'total_spent_hours', 'parent_id', 'parent_subject', 'last_updated_by', 'is_private', 'description', 'last_notes'];
+    public const array UNSORTABLE_COLUMNS = ['parent_subject', 'relations', 'attachments', 'watchers', 'description', 'last_notes'];
 
     /** The project whose issues are listed; null on the cross-project list. */
     public ?Project $project = null;
@@ -272,6 +254,8 @@ new #[Layout('components.layouts.app')] class extends Component
         if ($project?->exists) {
             $this->authorize('viewAny', [Issue::class, $project]);
             $this->project = $project;
+        } else {
+            $this->authorize('viewAnyGlobally', Issue::class);
         }
 
         $this->bulkTimeEntryTodo = IssueTimeEntryDisposition::defaultForIssueDeletion()->value;
@@ -334,7 +318,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function timeEntryProjects(): Collection
     {
-        return $this->scopeProjects->filter(fn (Project $project) => Gate::allows('viewAny', [TimeEntry::class, $project]))->values();
+        return IssueSortOnlyFields::timeEntryProjects($this->scopeProjects, auth()->user());
     }
 
     #[Computed]
@@ -369,8 +353,8 @@ new #[Layout('components.layouts.app')] class extends Component
             ->when(in_array('attachments', $this->columns, true), fn (Builder $q) => $q->with('media'))
             ->when(in_array('watchers', $this->columns, true), fn (Builder $q) => $q->with('watchers.user'))
             ->when(in_array('project_id', $this->columns, true), fn (Builder $q) => $q->with('project'))
-            ->when(in_array('last_updated_by', $this->columns, true), fn (Builder $q) => $q->with('lastJournal.user'))
-            ->when(in_array('last_notes', $this->columns, true), fn (Builder $q) => $q->with('lastNotesJournal'))
+            ->when(in_array('last_updated_by', $this->columns, true), fn (Builder $q) => $q->afterQuery(fn ($issues) => app(VisibleJournals::class)->preloadLast($issues, auth()->user(), withNotesOnly: false)))
+            ->when(in_array('last_notes', $this->columns, true), fn (Builder $q) => $q->afterQuery(fn ($issues) => app(VisibleJournals::class)->preloadLast($issues, auth()->user(), withNotesOnly: true)))
             ->when(array_intersect(['spent_hours', 'total_spent_hours', 'total_estimated_hours'], $this->columns) !== [], fn (Builder $q) => $q->withCount('children'))
             ->when(array_intersect(['spent_hours', 'total_spent_hours'], $this->columns) !== [], fn (Builder $q) => $q->withSum(['timeEntries' => fn ($entries) => $entries->visibleToAcrossProjects(auth()->user(), $this->timeEntryProjects)], 'hours'));
 
@@ -393,12 +377,12 @@ new #[Layout('components.layouts.app')] class extends Component
         $sortCriteria = $this->sortCriteria();
 
         if ($sortCriteria !== []) {
-            $query = $this->engine->applySort($query, $sortCriteria, $this->sortOnlyCustomFields());
-        } else {
-            $query->orderByDesc('id');
+            $query = $this->engine->applySort($query, $sortCriteria, $this->sortOnlyFields());
         }
 
-        return $query;
+        // Redmine's IssueQuery#issues ends every order with issues.id DESC,
+        // so rows that tie on the chosen columns keep a stable order.
+        return $query->orderByDesc('issues.id');
     }
 
     /**
@@ -418,16 +402,16 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * Custom fields of this project that can be sorted by even though they
-     * are not offered as filters: column headers of any shown custom field
-     * sort, like Redmine's.
+     * Columns that sort though they are not offered as filters: the issue
+     * number (Redmine's "#" column), every custom field of this project,
+     * as Redmine's column headers do, and the computed columns Redmine
+     * sorts in SQL (parent, estimates, spent time, last updater, private).
      *
-     * @return Collection<string, CustomFieldFilter>
+     * @return Collection<string, FilterableField>
      */
-    private function sortOnlyCustomFields(): Collection
+    private function sortOnlyFields(): Collection
     {
-        return $this->projectIssueCustomFields
-            ->mapWithKeys(fn (CustomField $field) => ["cf_{$field->id}" => new CustomFieldFilter($field, $this->customFieldVisibleProjectIds[$field->id] ?? null)]);
+        return IssueSortOnlyFields::fields($this->projectIssueCustomFields, $this->customFieldVisibleProjectIds, $this->scopeProjects, auth()->user(), $this->canViewTimeEntries);
     }
 
     /**
@@ -474,7 +458,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function issues(): LengthAwarePaginator
     {
-        return $this->filteredIssuesQuery()->paginate($this->pageSize((int) Setting::get('default_issues_per_page', \App\Support\Pagination\PageSize::defaultSize())));
+        return $this->filteredIssuesQuery()->paginate($this->pageSize((int) Setting::get('default_issues_per_page', PageSize::defaultSize())));
     }
 
     /**
@@ -509,8 +493,8 @@ new #[Layout('components.layouts.app')] class extends Component
     private function groupKeyValue(Issue $issue, string $key): string
     {
         return match ($key) {
-            'updated_at' => \App\Support\Format\DateTimes::dateOf($issue->updated_at) ?? '',
-            'closed_on' => \App\Support\Format\DateTimes::dateOf($issue->closed_on) ?? '',
+            'updated_at' => DateTimes::dateOf($issue->updated_at) ?? '',
+            'closed_on' => DateTimes::dateOf($issue->closed_on) ?? '',
             default => $this->columnValue($issue, $key),
         };
     }
@@ -575,7 +559,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return "{$table}{$column}";
         };
         $groupNames = $column === 'assigned_to_id'
-            ? \App\Models\Group::query()->whereIn('id', $this->filteredIssuesQuery()->reorder()->whereNotNull('assigned_to_group_id')->select('assigned_to_group_id'))->pluck('name', 'id')
+            ? Group::query()->whereIn('id', $this->filteredIssuesQuery()->reorder()->whereNotNull('assigned_to_group_id')->select('assigned_to_group_id'))->pluck('name', 'id')
             : collect();
         $resolveLabel = function (mixed $rawKey) use ($nullLabel, $options, $groupNames, $column, $dateColumns): string {
             if ($rawKey === null || $rawKey === '') {
@@ -587,16 +571,13 @@ new #[Layout('components.layouts.app')] class extends Component
             }
 
             // Resolved directly rather than through the filter engine's
-            // options(): that field is only offered to a viewer who holds
-            // set_issues_private/set_own_issues_private (Redmine gates the
-            // filter that way), but is_private is offered as a groupBy
-            // (and display column) regardless of that permission.
+            // options(), which need not be built for the grouping alone.
             if ($column === 'is_private') {
                 return in_array($rawKey, [1, '1', true], true) ? __('はい') : __('いいえ');
             }
 
             if (in_array($column, $dateColumns, true)) {
-                return \App\Support\Format\DateTimes::date((string) $rawKey) ?? (string) $rawKey;
+                return DateTimes::date((string) $rawKey) ?? (string) $rawKey;
             }
 
             $groupId = AssigneeChoice::decode((string) $rawKey)['assigned_to_group_id'];
@@ -614,20 +595,13 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $customByGroup = $this->customFieldTotalsByGroup($keyExpression('issues.'));
 
-        return $this->filteredIssuesQuery()
+        $rows = $this->filteredIssuesQuery()
             ->reorder()
             ->selectRaw($keyExpression('').' as group_key, COUNT(*) as total, COALESCE(SUM(estimated_hours), 0) as estimated, '.self::REMAINING_SUM.' as remaining')
             ->groupByRaw($keyExpression(''))
-            ->get()
-            ->mapWithKeys(fn ($row) => [
-                $resolveLabel($row->group_key) => [
-                    'count' => (int) $row->total,
-                    'estimated' => (float) $row->estimated,
-                    'spent' => (float) ($spentByGroup[$row->group_key] ?? 0),
-                    'remaining' => (float) $row->remaining,
-                    'custom' => array_map(fn (array $sums) => (float) ($sums[$row->group_key] ?? 0), $customByGroup),
-                ],
-            ]);
+            ->get();
+
+        return $this->labelledGroupTotals($rows, $resolveLabel, $spentByGroup, $customByGroup);
     }
 
     /**
@@ -660,7 +634,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // LEFT JOIN: issues with no value for this field must still appear
         // in the '' group, which a post-join where() would silently drop.
         $issueMorphClass = (new Issue)->getMorphClass();
-        $joinValueForField = function (\Illuminate\Database\Query\JoinClause $join) use ($field, $issueMorphClass): void {
+        $joinValueForField = function (JoinClause $join) use ($field, $issueMorphClass): void {
             $join->on('custom_field_values.customized_id', '=', 'issues.id')
                 ->where('custom_field_values.customized_type', $issueMorphClass)
                 ->where('custom_field_values.custom_field_id', $field->id);
@@ -677,21 +651,36 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $customByGroup = $this->customFieldTotalsByGroup("custom_field_values.{$storageColumn}", fn (Builder $query) => $query->leftJoin('custom_field_values', $joinValueForField));
 
-        return $this->filteredIssuesQuery()
+        $rows = $this->filteredIssuesQuery()
             ->reorder()
             ->leftJoin('custom_field_values', $joinValueForField)
             ->selectRaw("custom_field_values.{$storageColumn} as group_key, COUNT(*) as total, COALESCE(SUM(issues.estimated_hours), 0) as estimated, ".self::REMAINING_SUM.' as remaining')
             ->groupBy("custom_field_values.{$storageColumn}")
-            ->get()
-            ->mapWithKeys(fn ($row) => [
-                $resolveLabel($row->group_key) => [
-                    'count' => (int) $row->total,
-                    'estimated' => (float) $row->estimated,
-                    'spent' => (float) ($spentByGroup[$row->group_key] ?? 0),
-                    'remaining' => (float) $row->remaining,
-                    'custom' => array_map(fn (array $sums) => (float) ($sums[$row->group_key] ?? 0), $customByGroup),
-                ],
-            ]);
+            ->get();
+
+        return $this->labelledGroupTotals($rows, $resolveLabel, $spentByGroup, $customByGroup);
+    }
+
+    /**
+     * The per-group sums keyed by the group's label.
+     *
+     * @param  Collection<int, Issue>  $rows  one per group: group_key, total, estimated, remaining
+     * @param  \Closure(mixed): string  $resolveLabel  the label of a group key
+     * @param  Collection<array-key, mixed>  $spentByGroup  hours spent, by group key
+     * @param  array<int, array<string, float>>  $customByGroup  per totalled custom field id, its sums by group key
+     * @return Collection<string, array{count: int, estimated: float, spent: float, remaining: float, custom: array<int, float>}>
+     */
+    private function labelledGroupTotals(Collection $rows, \Closure $resolveLabel, Collection $spentByGroup, array $customByGroup): Collection
+    {
+        return $rows->mapWithKeys(fn ($row) => [
+            $resolveLabel($row->group_key) => [
+                'count' => (int) $row->total,
+                'estimated' => (float) $row->estimated,
+                'spent' => (float) ($spentByGroup[$row->group_key] ?? 0),
+                'remaining' => (float) $row->remaining,
+                'custom' => array_map(fn (array $sums) => (float) ($sums[$row->group_key] ?? 0), $customByGroup),
+            ],
+        ]);
     }
 
     /**
@@ -723,7 +712,7 @@ new #[Layout('components.layouts.app')] class extends Component
             }
 
             $sums[$field->id] = $query
-                ->join('custom_field_values as total_values', function (\Illuminate\Database\Query\JoinClause $join) use ($field, $issueMorphClass): void {
+                ->join('custom_field_values as total_values', function (JoinClause $join) use ($field, $issueMorphClass): void {
                     $join->on('total_values.customized_id', '=', 'issues.id')
                         ->where('total_values.customized_type', $issueMorphClass)
                         ->where('total_values.custom_field_id', $field->id);
@@ -763,7 +752,7 @@ new #[Layout('components.layouts.app')] class extends Component
     public function totalChoices(): array
     {
         $numeric = $this->projectIssueCustomFields
-            ->filter(fn (CustomField $field) => in_array($field->field_format, [\App\Enums\CustomFieldFormat::Int, \App\Enums\CustomFieldFormat::Float], true))
+            ->filter(fn (CustomField $field) => in_array($field->field_format, [CustomFieldFormat::Int, CustomFieldFormat::Float], true))
             ->mapWithKeys(fn (CustomField $field) => ["cf_{$field->id}" => $field->name])
             ->all();
 
@@ -846,7 +835,7 @@ new #[Layout('components.layouts.app')] class extends Component
             ->map(fn (string $key) => (int) substr($key, 3));
 
         return $this->projectIssueCustomFields
-            ->filter(fn (CustomField $field) => $fieldIds->contains($field->id) && in_array($field->field_format, [\App\Enums\CustomFieldFormat::Int, \App\Enums\CustomFieldFormat::Float], true))
+            ->filter(fn (CustomField $field) => $fieldIds->contains($field->id) && in_array($field->field_format, [CustomFieldFormat::Int, CustomFieldFormat::Float], true))
             ->keyBy('id');
     }
 
@@ -881,12 +870,11 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function sortBy(string $key): void
     {
-        if ($this->sortKey === $key) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortKey = $key;
-            $this->sortDirection = 'asc';
-        }
+        $criteria = ColumnSort::criteriaAfterClick($this->sortCriteria(), $key, ColumnSort::ISSUE_DESCENDING_FIRST);
+
+        [$this->sortKey, $this->sortDirection] = $criteria[0];
+        [$this->sortKey2, $this->sortDirection2] = $criteria[1] ?? [null, 'asc'];
+        [$this->sortKey3, $this->sortDirection3] = $criteria[2] ?? [null, 'asc'];
 
         $this->resetPage();
     }
@@ -1030,7 +1018,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     /**
      * displayColumns() less the core fields every tracker of the list
-     * disables (Redmine's IssueQuery#available_columns).
+     * disables, and less the private flag for a viewer who may not set it
+     * anywhere (Redmine's IssueQuery#available_columns).
      *
      * @return array<string, string>
      */
@@ -1041,6 +1030,12 @@ new #[Layout('components.layouts.app')] class extends Component
             ? $this->scopeProjects->flatMap(fn (Project $project) => $project->trackers)->unique('id')->values()
             : IssueFilterFieldRegistry::rolledUpTrackers($this->project, $this->scopeProjects),
         );
+
+        $authorization = app(AuthorizationService::class);
+
+        if (! $authorization->canGlobally(auth()->user(), 'set_issues_private') && ! $authorization->canGlobally(auth()->user(), 'set_own_issues_private')) {
+            $hidden[] = 'is_private';
+        }
 
         return array_diff_key(self::displayColumns(), array_flip($hidden));
     }
@@ -1060,16 +1055,23 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * The columns the 2nd/3rd sort levels offer: the native set plus every
-     * single-value custom field.
+     * The columns the 2nd/3rd sort levels offer: the native set less the
+     * unsortable columns (and the spent time without view_time_entries),
+     * plus every single-value custom field.
      *
      * @return array<string, string>
      */
     #[Computed]
     public function sortableColumns(): array
     {
+        $nativeColumns = array_diff_key($this->nativeColumns, array_flip(self::UNSORTABLE_COLUMNS));
+
+        if (! $this->canViewTimeEntries) {
+            unset($nativeColumns['spent_hours'], $nativeColumns['total_spent_hours']);
+        }
+
         return [
-            ...$this->nativeColumns,
+            ...$nativeColumns,
             ...$this->projectIssueCustomFields
                 ->reject(fn (CustomField $field) => $field->multiple)
                 ->mapWithKeys(fn (CustomField $field) => ["cf_{$field->id}" => $field->name])
@@ -1083,17 +1085,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function projectIssueCustomFields(): Collection
     {
-        return CustomFieldVisibility::for(auth()->user())->visibleInAny(
-            CustomField::query()
-                ->where('customized_type', \App\Enums\CustomizableType::Issue)
-                ->with(['projects', 'roles'])
-                ->orderBy('position')
-                ->get()
-                ->filter(fn (CustomField $field) => $this->project === null
-                    ? $this->scopeProjects->contains(fn (Project $project) => $field->appliesToProject($project))
-                    : $field->appliesToProject($this->project)),
-            $this->scopeProjects,
-        );
+        return IssueSortOnlyFields::customFields($this->project, $this->scopeProjects, auth()->user());
     }
 
     /**
@@ -1108,11 +1100,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function customFieldVisibleProjectIds(): array
     {
-        $visibility = CustomFieldVisibility::for(auth()->user());
-
-        return $this->projectIssueCustomFields
-            ->mapWithKeys(fn (CustomField $field) => [$field->id => $visibility->visibleProjectIds($field, $this->scopeProjects)])
-            ->all();
+        return IssueSortOnlyFields::customFieldVisibleProjectIds($this->projectIssueCustomFields, $this->scopeProjects, auth()->user());
     }
 
     private function customFieldVisibleOn(int $fieldId, Issue $issue): bool
@@ -1164,9 +1152,9 @@ new #[Layout('components.layouts.app')] class extends Component
             'assigned_to_id' => $issue->assigneeName() ?? __('未割当'),
             'author_id' => $issue->author->displayName(),
             'fixed_version_id' => $issue->fixedVersion?->name ?? __('なし'),
-            'start_date' => \App\Support\Format\DateTimes::date($issue->start_date) ?? '',
-            'due_date' => \App\Support\Format\DateTimes::date($issue->due_date) ?? '',
-            'created_at' => \App\Support\Format\DateTimes::dateOf($issue->created_at) ?? '',
+            'start_date' => DateTimes::date($issue->start_date) ?? '',
+            'due_date' => DateTimes::date($issue->due_date) ?? '',
+            'created_at' => DateTimes::dateOf($issue->created_at) ?? '',
             'done_ratio' => "{$issue->done_ratio}%",
             // Relations join with ", " (Redmine's own IssueRelation#to_s
             // list separator); attachments/watchers join with "\n" (one
@@ -1188,25 +1176,27 @@ new #[Layout('components.layouts.app')] class extends Component
             // Redmine's QueryAssociationColumn#value_object: blank unless
             // the parent both exists and is visible to the viewer.
             'parent_subject' => $issue->relationLoaded('parent') ? ($issue->parent?->subject ?? '') : ($issue->parent()->visible(auth()->user())->first()?->subject ?? ''),
-            'updated_at' => \App\Support\Format\DateTimes::dateTime($issue->updated_at) ?? '',
-            'closed_on' => \App\Support\Format\DateTimes::dateTime($issue->closed_on) ?? '',
-            'last_updated_by' => ($issue->lastJournal?->user ?? $issue->author)->name,
+            'updated_at' => DateTimes::dateTime($issue->updated_at) ?? '',
+            'closed_on' => DateTimes::dateTime($issue->closed_on) ?? '',
+            'last_updated_by' => (string) $issue->getRelationValue('lastJournal')?->user?->name,
             'is_private' => $issue->is_private ? __('はい') : __('いいえ'),
             'description' => (string) $issue->description,
-            'last_notes' => (string) $issue->lastNotesJournal?->notes,
-            'estimated_hours' => $issue->estimated_hours !== null ? \App\Support\Format\Hours::format((float) $issue->estimated_hours, false) : '',
-            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? \App\Support\Format\Hours::format($issue->totalEstimatedHours(), false) : '',
-            'estimated_remaining_hours' => $issue->estimated_hours !== null ? \App\Support\Format\Hours::format($issue->estimatedRemainingHours(), false) : '',
-            'spent_hours' => \App\Support\Format\Hours::format($issue->spentHours(), false),
-            'total_spent_hours' => \App\Support\Format\Hours::format($issue->visibleSpentHours(auth()->user(), withDescendants: true), false),
+            'last_notes' => (string) $issue->getRelationValue('lastNotesJournal')?->notes,
+            'estimated_hours' => $issue->estimated_hours !== null ? Hours::format((float) $issue->estimated_hours, false) : '',
+            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? Hours::format($issue->visibleTotalEstimatedHours(auth()->user()), false) : '',
+            'estimated_remaining_hours' => $issue->estimated_hours !== null ? Hours::format($issue->estimatedRemainingHours(), false) : '',
+            'spent_hours' => Hours::format($issue->spentHours(), false),
+            'total_spent_hours' => Hours::format($issue->visibleSpentHours(auth()->user(), withDescendants: true), false),
             default => '',
         };
     }
 
-    public function exportCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportCsv(): StreamedResponse
     {
         if ($this->project !== null) {
             $this->authorize('viewAny', [Issue::class, $this->project]);
+        } else {
+            $this->authorize('viewAnyGlobally', Issue::class);
         }
 
         // Redmine's csv-export-options form: 'selected columns' (the list's
@@ -1227,6 +1217,14 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $columns = array_values(array_unique($columns));
         $issues = $this->exportedIssues();
+
+        // "All columns" and the last-notes checkbox can add columns the
+        // list itself did not load for.
+        foreach (['last_updated_by' => false, 'last_notes' => true] as $column => $withNotesOnly) {
+            if (in_array($column, $columns, true)) {
+                app(VisibleJournals::class)->preloadLast($issues, auth()->user(), $withNotesOnly);
+            }
+        }
 
         return CsvWriter::download($this->project !== null ? "{$this->project->identifier}-issues.csv" : 'issues.csv', function (CsvWriter $csv) use ($columns, $issues): void {
             $csv->row(array_map(fn ($key) => $this->availableColumns[$key] ?? $key, $columns));
@@ -1254,10 +1252,12 @@ new #[Layout('components.layouts.app')] class extends Component
      * as the other PDFs, returned through streamDownload() because a binary
      * Response from a Livewire action would break its serialization.
      */
-    public function exportPdf(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportPdf(): StreamedResponse
     {
         if ($this->project !== null) {
             $this->authorize('viewAny', [Issue::class, $this->project]);
+        } else {
+            $this->authorize('viewAnyGlobally', Issue::class);
         }
 
         $columns = array_diff($this->shownColumns, self::BLOCK_COLUMNS);
@@ -1271,7 +1271,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 'id' => $issue->id,
                 'cells' => array_map(fn ($key) => $this->columnValue($issue, $key), $columns),
                 'blocks' => collect($blockColumns)
-                    ->mapWithKeys(fn ($key) => [$this->availableColumns[$key] => \Illuminate\Support\Str::limit($this->columnValue($issue, $key), 600)])
+                    ->mapWithKeys(fn ($key) => [$this->availableColumns[$key] => Str::limit($this->columnValue($issue, $key), 600)])
                     ->filter(fn ($value) => filled($value))
                     ->all(),
             ]),
@@ -1334,8 +1334,8 @@ new #[Layout('components.layouts.app')] class extends Component
      * The candidates common to every bulk project, in the first project's
      * order (Redmine's `.reduce(:&)`).
      *
-     * @param  \Closure(Project): Collection<int, \Illuminate\Database\Eloquent\Model>  $candidatesIn
-     * @return Collection<int, \Illuminate\Database\Eloquent\Model>
+     * @param  \Closure(Project): Collection<int, Model>  $candidatesIn
+     * @return Collection<int, Model>
      */
     private function commonToBulkProjects(\Closure $candidatesIn): Collection
     {
@@ -1462,7 +1462,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $common = $perIssue->map(fn (Collection $fields) => $fields->keys())->reduce(fn (?Collection $carry, Collection $ids) => $carry === null ? $ids : $carry->intersect($ids));
 
         return $perIssue->first()->only($common->all())
-            ->filter(fn (CustomField $field) => ! $field->multiple && ! $field->format() instanceof \App\CustomFields\Formats\AttachmentFormat && $field->editableBy(auth()->user()))
+            ->filter(fn (CustomField $field) => ! $field->multiple && ! $field->format() instanceof AttachmentFormat && $field->editableBy(auth()->user()))
             ->values();
     }
 
@@ -1515,7 +1515,7 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Groups the bulk edit and context menu offer as assignees.
      *
-     * @return Collection<int, \App\Models\Group>
+     * @return Collection<int, Group>
      */
     #[Computed]
     public function assignableGroups(): Collection
@@ -1597,7 +1597,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // A user or version value must be one every selected issue's
         // project offers.
         foreach ($this->bulkCustomFields->whereIn('id', array_keys($customFieldInput)) as $field) {
-            if ($field->format() instanceof \App\CustomFields\Formats\ProjectScopedFormat) {
+            if ($field->format() instanceof ProjectScopedFormat) {
                 $customFieldRules["bulkCustomFieldValues.{$field->id}"] = ['nullable', Rule::in(array_keys($this->bulkScopedOptions($field)))];
             }
         }
@@ -2446,38 +2446,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 </div>
             </div>
 
-            @if ($this->bulkCustomFields->isNotEmpty())
-                <div class="grid grid-cols-2 gap-3 sm:grid-cols-3" data-bulk-custom-fields>
-                    @foreach ($this->bulkCustomFields as $field)
-                        <div wire:key="bulk-cf-{{ $field->id }}">
-                            <label class="block text-xs font-medium text-neutral-700">{{ $field->name }}</label>
-                            @if ($field->format() instanceof \App\CustomFields\Formats\ProjectScopedFormat)
-                                <select wire:model="bulkCustomFieldValues.{{ $field->id }}" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
-                                    <option value="">{{ __('変更なし') }}</option>
-                                    @foreach ($this->bulkScopedOptions($field) as $value => $label)
-                                        <option value="{{ $value }}">{{ $label }}</option>
-                                    @endforeach
-                                </select>
-                            @elseif (in_array($field->field_format, [\App\Enums\CustomFieldFormat::List, \App\Enums\CustomFieldFormat::Enumeration, \App\Enums\CustomFieldFormat::Bool], true))
-                                <select wire:model="bulkCustomFieldValues.{{ $field->id }}" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
-                                    <option value="">{{ __('変更なし') }}</option>
-                                    @if ($field->field_format === \App\Enums\CustomFieldFormat::Bool)
-                                        <option value="1">{{ __('はい') }}</option>
-                                        <option value="0">{{ __('いいえ') }}</option>
-                                    @else
-                                        @foreach ($field->format()->options($field) as $value => $label)
-                                            <option value="{{ $value }}">{{ $label }}</option>
-                                        @endforeach
-                                    @endif
-                                </select>
-                            @else
-                                <input type="text" wire:model="bulkCustomFieldValues.{{ $field->id }}" placeholder="{{ __('変更なし') }}" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
-                            @endif
-                            @error("bulkCustomFieldValues.{$field->id}") <p class="mt-1 text-xs text-danger-bolder">{{ $message }}</p> @enderror
-                        </div>
-                    @endforeach
-                </div>
-            @endif
+            <x-bulk-custom-fields :fields="$this->bulkCustomFields" :scoped-options="fn ($field) => $this->bulkScopedOptions($field)" />
 
             <div>
                 <label for="field-bulkComment" class="block text-xs font-medium text-neutral-700">{{ __('コメント(任意)') }}</label>
@@ -2689,10 +2658,17 @@ new #[Layout('components.layouts.app')] class extends Component
                         @if ($this->canBulkEdit)
                             <th class="px-4 py-2"></th>
                         @endif
-                        <th class="px-4 py-2">#</th>
+                        <th class="px-4 py-2">
+                            <button wire:click="sortBy('id')" class="flex items-center gap-1 hover:text-neutral-900">
+                                #
+                                @if ($sortKey === 'id')
+                                    <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                                @endif
+                            </button>
+                        </th>
                         @foreach (array_diff($this->shownColumns, self::BLOCK_COLUMNS) as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
-                                @if (in_array($columnKey, self::COMPUTED_HOUR_COLUMNS, true))
+                                @if (in_array($columnKey, self::UNSORTABLE_COLUMNS, true))
                                     {{ $this->availableColumns[$columnKey] ?? $columnKey }}
                                 @else
                                     <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">

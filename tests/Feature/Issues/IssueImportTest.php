@@ -620,7 +620,8 @@ test('duplicate unique ids, missing or failed parent rows and parent loops fail 
 
 test('relation columns link rows by unique id and existing issues by number through the validated path (A1-28c)', function () {
     ['project' => $project, 'tracker' => $tracker, 'user' => $user] = customFieldImportScenario();
-    $existing = Issue::factory()->for($project)->create(['tracker_id' => $tracker->id, 'start_date' => '2026-01-05', 'due_date' => '2026-01-10']);
+    $existing = Issue::factory()->for($project)->create(['tracker_id' => $tracker->id]);
+    $predecessor = Issue::factory()->for($project)->create(['tracker_id' => $tracker->id, 'start_date' => '2026-01-05', 'due_date' => '2026-01-10']);
     $hiddenProject = Project::factory()->private()->create();
     $hidden = Issue::factory()->for($hiddenProject)->create();
     Setting::set('cross_project_issue_relations', true);
@@ -628,7 +629,7 @@ test('relation columns link rows by unique id and existing issues by number thro
     $import = runQueuedImport($project, $user,
         "id,subject,blocks,blocked,follows,relates\n".
         "a,課題A,b,,,\n".
-        "b,課題B,,#{$existing->id},\"#{$existing->id} 2d\",\n".
+        "b,課題B,,#{$existing->id},\"#{$predecessor->id} 2d\",\n".
         "c,課題C,,,,\"#{$hidden->id}, zzz, b 3d\"\n",
         ['unique_id' => 'id', 'subject' => 'subject', 'relation_blocks' => 'blocks', 'relation_blocked' => 'blocked', 'relation_follows' => 'follows', 'relation_relates' => 'relates'],
     );
@@ -640,7 +641,9 @@ test('relation columns link rows by unique id and existing issues by number thro
         ->and($import->failed_count)->toBe(0)
         ->and(IssueRelation::where(['issue_from_id' => $a->id, 'issue_to_id' => $b->id, 'relation_type' => 'blocks'])->exists())->toBeTrue()
         ->and(IssueRelation::where(['issue_from_id' => $existing->id, 'issue_to_id' => $b->id, 'relation_type' => 'blocks'])->exists())->toBeTrue()
-        ->and(IssueRelation::where(['issue_from_id' => $b->id, 'issue_to_id' => $existing->id, 'relation_type' => 'follows'])->value('delay'))->toBe(2)
+        // Stored as Redmine's reverse_if_needed writes it: "B follows X" is "X precedes B".
+        ->and(IssueRelation::where(['issue_from_id' => $predecessor->id, 'issue_to_id' => $b->id, 'relation_type' => 'precedes'])->value('delay'))->toBe(2)
+        ->and(IssueRelation::where('relation_type', 'follows')->exists())->toBeFalse()
         ->and(IssueRelation::where('issue_to_id', $hidden->id)->orWhere('issue_from_id', $hidden->id)->exists())->toBeFalse()
         ->and(collect($import->errors)->where('row', 4)->pluck('message')->all())->toHaveCount(3)
         ->and(collect($import->errors)->where('row', 4)->pluck('message')->implode(' '))->toContain('課題が見つかりません。')

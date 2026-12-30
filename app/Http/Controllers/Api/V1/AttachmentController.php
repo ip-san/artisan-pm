@@ -10,6 +10,7 @@ use App\Http\Resources\Api\V1\AttachmentResource;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Version;
+use App\Services\AttachmentService;
 use App\Services\IssueJournalizer;
 use App\Support\Attachments\AttachmentFieldValue;
 use App\Support\Attachments\AttachmentValidationRules;
@@ -66,8 +67,7 @@ final class AttachmentController extends Controller
         }
 
         if (array_key_exists('description', $data)) {
-            $description = trim((string) $data['description']);
-            $media->setCustomProperty('description', $description !== '' ? $description : null);
+            app(AttachmentService::class)->applyDescription($media, $data['description']);
         }
 
         if (array_key_exists('filename', $data) && trim($data['filename']) !== '') {

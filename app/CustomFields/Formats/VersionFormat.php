@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\CustomFields\Formats;
 
+use App\Concerns\StoresRecordIdAsCustomFieldValue;
 use App\Enums\CustomFieldFormat;
 use App\Models\CustomField;
 use App\Models\Project;
 use App\Models\Version;
-use Illuminate\Validation\Rule;
 
 /**
  * Redmine's "version" field format: the value is a version, chosen from those
@@ -18,8 +18,7 @@ use Illuminate\Validation\Rule;
  */
 final class VersionFormat implements ProjectScopedFormat
 {
-    /** @var array<int, string|null> */
-    private array $names = [];
+    use StoresRecordIdAsCustomFieldValue;
 
     public function key(): CustomFieldFormat
     {
@@ -31,44 +30,9 @@ final class VersionFormat implements ProjectScopedFormat
         return __('バージョン');
     }
 
-    public function storageColumn(): string
+    private function recordName(int $id): ?string
     {
-        return 'value_int';
-    }
-
-    public function prepareValue(mixed $input): mixed
-    {
-        return $input === '' || $input === null ? null : (int) $input;
-    }
-
-    public function castValue(mixed $stored, CustomField $field): mixed
-    {
-        if ($stored === null || $stored === '') {
-            return null;
-        }
-
-        $id = (int) $stored;
-
-        if (! array_key_exists($id, $this->names)) {
-            $this->names[$id] = Version::query()->find($id)?->name;
-        }
-
-        return $this->names[$id];
-    }
-
-    public function validationRules(CustomField $field): array
-    {
-        return $this->rulesFor($field, null);
-    }
-
-    public function rulesFor(CustomField $field, ?Project $project): array
-    {
-        return ['integer', Rule::in(array_map('intval', array_keys($this->optionsFor($field, $project))))];
-    }
-
-    public function options(CustomField $field): array
-    {
-        return $this->optionsFor($field, null);
+        return Version::query()->find($id)?->name;
     }
 
     public function optionsFor(CustomField $field, ?Project $project): array

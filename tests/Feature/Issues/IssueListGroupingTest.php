@@ -261,7 +261,7 @@ test('A15-05: is_private can be grouped with Yes/No labels matching the visible 
     Issue::factory(2)->for($project)->create(['tracker_id' => $tracker->id, 'status_id' => $status->id, 'priority_id' => $priority->id, 'is_private' => true]);
     Issue::factory(3)->for($project)->create(['tracker_id' => $tracker->id, 'status_id' => $status->id, 'priority_id' => $priority->id, 'is_private' => false]);
 
-    $role = Role::factory()->create(['permissions' => ['view_issues']]);
+    $role = Role::factory()->create(['permissions' => ['view_issues', 'set_issues_private']]);
     $user = User::factory()->create();
     Member::factory()->for($project)->for($user)->create()->roles()->attach($role);
 

@@ -31,10 +31,17 @@ parameters:
             # traits are only used by Volt single-file components.
             identifier: trait.unused
             paths:
+                - app/Concerns/BrowsesActivity.php
+                - app/Concerns/DescribesAttachments.php
                 - app/Concerns/DrawsGanttChart.php
+                - app/Concerns/DrawsMonthCalendar.php
+                - app/Concerns/ListsProjectColumns.php
                 - app/Concerns/ListsTimeEntries.php
                 - app/Concerns/ManagesPrincipalMemberships.php
                 - app/Concerns/ManagesSavedQueries.php
+                - app/Concerns/ManagesWatchers.php
+                - app/Concerns/OpensProjectRepository.php
                 - app/Concerns/ReordersColumns.php
+                - app/Concerns/SearchesProjects.php
                 - app/Concerns/SelectsPageSize.php
                 - app/Concerns/UsesSavedIssueQueriesForFiltering.php

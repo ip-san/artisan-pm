@@ -60,16 +60,7 @@ final class IssueRelationController extends Controller
         $relation = null;
 
         foreach ($request->normalizedRelations() as [$fromId, $toId, $type]) {
-            $relation = IssueRelation::create([
-                'issue_from_id' => $fromId,
-                'issue_to_id' => $toId,
-                'relation_type' => $type,
-                // Only a precedes relation keeps a delay, as in Redmine.
-                'delay' => $type === 'precedes' ? ($data['delay'] ?? null) : null,
-            ]);
-
-            app(IssueJournalizer::class)->journalizeRelation($relation, added: true, actor: $request->user());
-            app(IssueService::class)->rescheduleFromRelation($relation, $request->user());
+            $relation = app(IssueService::class)->storeRelation($fromId, $toId, $type, $data['delay'] ?? null, $request->user());
         }
 
         // Redmine answers with the last relation created.

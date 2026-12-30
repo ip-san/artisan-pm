@@ -7,8 +7,10 @@ namespace App\Http\Controllers;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Support\Activity\ActivityEntry;
+use App\Support\Feeds\AtomResponse;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Query\IssueFilterFieldRegistry;
+use App\Support\Query\IssueSortOnlyFields;
 use App\Support\Query\ListQueryString;
 use App\Support\Query\QueryFilterEngine;
 use Illuminate\Http\Request;
@@ -23,10 +25,12 @@ use LogicException;
  * visibility scope (Issue::scopeVisibleTo()) the HTML issue list applies,
  * and reads the list's own URL state — statusFilter (open by default, like
  * the list), the activeFilterKeys/filterOperators/filterValues filters and
- * up to three sort levels — through ListQueryString, so the Atom link on
+ * up to three sort levels, over the list's sort-only columns too
+ * (IssueSortOnlyFields) — through ListQueryString, so the Atom link on
  * the list reproduces the current view. As in Redmine, the filters and
- * sort decide which issues make the feed cap (feeds_limit) and the
- * entries are then shown newest-updated first.
+ * sort (newest issue first when none is chosen, IssueQuery's default)
+ * decide which issues make the feed cap (feeds_limit) and the entries
+ * are then shown newest-updated first.
  */
 final class IssueAtomController extends Controller
 {
@@ -34,6 +38,8 @@ final class IssueAtomController extends Controller
     {
         if ($project !== null) {
             Gate::authorize('viewAny', [Issue::class, $project]);
+        } else {
+            Gate::authorize('viewAnyGlobally', Issue::class);
         }
 
         $state = ListQueryString::fromRequestInput($request->query());
@@ -62,7 +68,10 @@ final class IssueAtomController extends Controller
         }
 
         $query = $engine->applyFilters($query, $state['filters']);
-        $query = $state['sort'] !== [] ? $engine->applySort($query, $state['sort']) : $query->latest('updated_at');
+        $query = $state['sort'] !== []
+            ? $engine->applySort($query, $state['sort'], IssueSortOnlyFields::for($project, $scopeProjects, auth()->user()))
+            : $query;
+        $query->orderByDesc('issues.id');
 
         $entries = $query
             ->limit(ActivityFeedController::limit())
@@ -77,12 +86,10 @@ final class IssueAtomController extends Controller
                 occurredAt: $issue->updated_at ?? throw new LogicException('Issue is missing updated_at.'),
             ));
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => ($project !== null ? "{$project->name}: " : '').'Issues - '.config('app.name'),
             'alternateUrl' => $project !== null ? route('issues.index', $project) : route('issues.global-index'),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

@@ -312,20 +312,23 @@ final class AuthorizationService
      * `allowed_to?(perm, nil, global: true)`, e.g. add_project): held when
      * any role the user has grants it — a role on any project membership
      * (directly or through a group) or the NonMember builtin role that every
-     * signed-in user has. Anonymous visitors never hold one.
+     * signed-in user has. An anonymous visitor holds what the Anonymous
+     * builtin role grants, as AnonymousUser#builtin_role does in Redmine;
+     * that role cannot be given a login-required permission such as
+     * add_project.
      */
     public function canGlobally(?User $user, string $permissionKey): bool
     {
-        if ($user === null) {
-            return false;
-        }
-
-        if ($user->is_admin) {
+        if ($user?->is_admin) {
             return true;
         }
 
         if ($this->permissions->get($permissionKey) === null) {
             return false;
+        }
+
+        if ($user === null) {
+            return $this->builtinRoles(RoleBuiltin::Anonymous)->contains(fn (Role $role) => $role->hasPermission($permissionKey));
         }
 
         $granting = Role::query()->get()->filter(fn (Role $role) => $role->hasPermission($permissionKey));

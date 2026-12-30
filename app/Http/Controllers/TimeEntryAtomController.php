@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Models\TimeEntry;
 use App\Support\Activity\ActivityEntry;
+use App\Support\Feeds\AtomResponse;
 use App\Support\Format\Hours;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Query\ListQueryString;
@@ -36,6 +37,8 @@ final class TimeEntryAtomController extends Controller
     {
         if ($project !== null) {
             Gate::authorize('viewAny', [TimeEntry::class, $project]);
+        } else {
+            Gate::authorize('viewAnyGlobally', TimeEntry::class);
         }
 
         $state = ListQueryString::fromRequestInput($request->query());
@@ -77,12 +80,10 @@ final class TimeEntryAtomController extends Controller
                 );
             });
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => ($project !== null ? "{$project->name}: " : '').__('作業時間').' - '.config('app.name'),
             'alternateUrl' => $project !== null ? route('time-entries.index', $project) : route('time-entries.global-index'),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

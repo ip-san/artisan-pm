@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\EnumerationType;
+use App\Enums\RoleBuiltin;
 use App\Models\Enumeration;
 use App\Models\Issue;
 use App\Models\IssueStatus;
@@ -103,6 +104,22 @@ test('the cross-project time entries feed lists only entries the reader may see,
     $response = $this->actingAs($user)->get(route('time-entries.global-atom'))->assertOk();
 
     $response->assertSee('(Mine)', false)->assertDontSee('(Other)', false);
+});
+
+test('the cross-project time entries feed needs view_time_entries through some role', function () {
+    $user = timeEntryAtomMember(Project::factory()->create(), ['view_issues']);
+
+    $this->actingAs($user)->get(route('time-entries.global-atom'))->assertForbidden();
+});
+
+test('a guest reads the cross-project time entries feed when the Anonymous role grants view_time_entries', function () {
+    Setting::set('login_required', false);
+
+    $this->get(route('time-entries.global-atom'))->assertForbidden();
+
+    Role::factory()->create(['builtin' => RoleBuiltin::Anonymous->value, 'permissions' => ['view_time_entries']]);
+
+    $this->get(route('time-entries.global-atom'))->assertOk();
 });
 
 test('the atom link on the global time entries list points at the global feed', function () {

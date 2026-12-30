@@ -1,8 +1,9 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
+use App\Models\Changeset;
 use App\Models\Project;
-use App\Models\Repository;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -10,23 +11,15 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public string $path;
 
     public function mount(Project $project, string $path, ?string $repositoryParam = null): void
     {
-        $this->authorize('browse', [Repository::class, $project]);
-
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
         // B'-03: a Filesystem repository has no log — the page doesn't apply.
-        abort_unless($repository->supports(ScmCapability::Log), 404);
+        $this->openRepository($project, $repositoryParam, 'browse', ScmCapability::Log);
 
-        $this->project = $project;
-        $this->repository = $repository;
         $this->path = trim($path, '/');
     }
 
@@ -42,7 +35,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * that older path instead. Reads from the already-synced
      * ChangesetFile rows rather than shelling out to the VCS again.
      *
-     * @return Collection<int, array{changeset: \App\Models\Changeset, path: string}>
+     * @return Collection<int, array{changeset: Changeset, path: string}>
      */
     #[Computed]
     public function changesets(): Collection
@@ -71,16 +64,7 @@ new #[Layout('components.layouts.app')] class extends Component
 }; ?>
 
 <div>
-    <div class="mb-6">
-        <p class="text-sm text-neutral-500">
-            <a href="{{ route($repository->routeName('repository.index'), $repository->routeParameters()) }}" class="text-brand-bold hover:underline">{{ __('リポジトリ') }}</a>
-            /
-            <a href="{{ route($repository->routeName('repository.entry'), $repository->routeParameters(['path' => $this->path])) }}" class="text-brand-bold hover:underline">
-                {{ $this->path }}
-            </a>
-        </p>
-        <h1 class="text-xl font-semibold text-neutral-900 font-mono">{{ __('履歴: :path', ['path' => $this->path]) }}</h1>
-    </div>
+    <x-repository.file-header :repository="$repository" :path="$this->path" :title="__('履歴: :path', ['path' => $this->path])" />
 
     @if ($this->changesets->isEmpty())
         <p class="text-sm text-neutral-500">{{ __('このファイルの変更履歴が見つかりませんでした。') }}</p>

@@ -117,6 +117,20 @@ test('sorting by a column makes the list flat and ordered by that column', funct
     expect($component->get('projects')->pluck('name')->all())->toBe(['Zulu', 'Alpha', 'Mike']);
 });
 
+test('the parent column keeps tree order whichever way it is sorted', function () {
+    $root = Project::factory()->create(['name' => 'Zulu']);
+    Project::factory()->create(['name' => 'Alpha', 'parent_id' => $root->id]);
+    Project::factory()->create(['name' => 'Mike']);
+    $user = User::factory()->create();
+
+    $component = Livewire::actingAs($user)->test('projects.index')->set('columns', ['name', 'parent_id'])->call('sortBy', 'parent_id');
+    expect($component->get('sortDirection'))->toBe('desc')
+        ->and(collect($component->get('projects')->items())->pluck('name')->all())->toBe(['Zulu', 'Alpha', 'Mike']);
+
+    $component->call('sortBy', 'parent_id');
+    expect(collect($component->get('projects')->items())->pluck('name')->all())->toBe(['Zulu', 'Alpha', 'Mike']);
+});
+
 test('an unknown sort key is ignored', function () {
     Project::factory()->create();
     $user = User::factory()->create();

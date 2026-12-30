@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\CustomFieldFormat;
+use App\Enums\EnumerationType;
+use App\Models\CustomField;
 use App\Models\Enumeration;
 use App\Models\Issue;
 use App\Models\IssueStatus;
@@ -7,6 +10,7 @@ use App\Models\Member;
 use App\Models\Project;
 use App\Models\Role;
 use App\Models\Setting;
+use App\Models\TimeEntry;
 use App\Models\Tracker;
 use App\Models\User;
 
@@ -251,4 +255,60 @@ test('the cross-project issue feed needs a login or atom key when login is requi
     Setting::set('login_required', true);
 
     $this->get(route('issues.global-atom'))->assertRedirect(route('login'));
+});
+
+test('the global issue list, its exports and its feed need view_issues through some role', function () {
+    $outsider = issueAtomMember(Project::factory()->create(), ['view_project']);
+
+    $this->actingAs($outsider)->get(route('issues.global-index'))->assertForbidden();
+    $this->actingAs($outsider)->get(route('issues.global-atom'))->assertForbidden();
+
+    $member = issueAtomMember(Project::factory()->create());
+    $csv = Livewire::actingAs($member)->test('issues.index')->assertOk();
+    $pdf = Livewire::actingAs($member)->test('issues.index');
+
+    Member::query()->where('user_id', $member->id)->delete();
+
+    $csv->call('exportCsv')->assertForbidden();
+    $pdf->call('exportPdf')->assertForbidden();
+});
+
+test('the feed sorts by the columns the list sorts though they are no filter: a custom field, the issue number and the spent time', function () {
+    Setting::set('feeds_limit', 2);
+    $project = Project::factory()->create();
+    $user = issueAtomMember($project, ['view_issues', 'view_time_entries']);
+    $points = CustomField::factory()->create(['field_format' => CustomFieldFormat::Int->value, 'is_filter' => false]);
+    $alpha = issueAtomIssue($project, ['subject' => 'Alpha', 'updated_at' => now()->subDays(3)]);
+    $bravo = issueAtomIssue($project, ['subject' => 'Bravo', 'updated_at' => now()->subDays(1)]);
+    $charlie = issueAtomIssue($project, ['subject' => 'Charlie', 'updated_at' => now()->subDays(2)]);
+    $alpha->setCustomFieldValues([$points->id => '9'], collect([$points]));
+    $bravo->setCustomFieldValues([$points->id => '1'], collect([$points]));
+    $charlie->setCustomFieldValues([$points->id => '5'], collect([$points]));
+    TimeEntry::factory()->create([
+        'project_id' => $project->id, 'issue_id' => $alpha->id, 'user_id' => $user->id, 'hours' => 8,
+        'activity_id' => Enumeration::factory()->create(['type' => EnumerationType::TimeEntryActivity->value])->id,
+    ]);
+
+    $this->actingAs($user)->get(route('issues.atom', [$project, 'statusFilter' => 'all', 'sortKey' => "cf_{$points->id}", 'sortDirection' => 'asc']))
+        ->assertSee('Bravo', false)->assertSee('Charlie', false)->assertDontSee('Alpha', false);
+
+    $this->actingAs($user)->get(route('issues.atom', [$project, 'statusFilter' => 'all', 'sortKey' => 'id', 'sortDirection' => 'asc']))
+        ->assertSee('Alpha', false)->assertSee('Bravo', false)->assertDontSee('Charlie', false);
+
+    $this->actingAs($user)->get(route('issues.atom', [$project, 'statusFilter' => 'all', 'sortKey' => 'spent_hours', 'sortDirection' => 'desc', 'sortKey2' => 'subject', 'sortDirection2' => 'desc']))
+        ->assertSee('Alpha', false)->assertSee('Charlie', false)->assertDontSee('Bravo', false);
+
+    $this->actingAs($user)->get(route('issues.global-atom', ['statusFilter' => 'all', 'sortKey' => "cf_{$points->id}", 'sortDirection' => 'desc']))
+        ->assertSee('Alpha', false)->assertSee('Charlie', false)->assertDontSee('Bravo', false);
+});
+
+test('without a sort the newest issues make the feed cap, however recently others were updated', function () {
+    Setting::set('feeds_limit', '1');
+    $project = Project::factory()->create(['is_public' => true]);
+    $user = issueAtomMember($project);
+    issueAtomIssue($project, ['subject' => 'Old but touched', 'updated_at' => now()]);
+    issueAtomIssue($project, ['subject' => 'Newest issue', 'updated_at' => now()->subWeek()]);
+
+    $this->actingAs($user)->get(route('issues.atom', $project))
+        ->assertOk()->assertSee('Newest issue')->assertDontSee('Old but touched');
 });

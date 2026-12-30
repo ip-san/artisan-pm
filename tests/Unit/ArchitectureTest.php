@@ -16,16 +16,21 @@ arch('env() is read only in config files')
  * values go through ? bindings. A new call site fails until it is reviewed and added here.
  */
 const REVIEWED_RAW_SQL = [
-    'app/Models/User.php: $query->orderByRaw("LOWER({$expression})");',
     'app/Rules/UniqueUserValueIgnoringCase.php: ->whereRaw(\'lower(\'.$this->column.\') = ?\', [mb_strtolower((string) $value)])',
     'app/Support/Activity/ProjectLastActivity.php: ->selectRaw("MAX({$timeColumn}) as last_activity_at")',
+    'app/Support/Query/AssigneeFilter.php: $query->orderByRaw("COALESCE((SELECT {$userExpression} FROM users WHERE users.id = {$userColumn}), (SELECT {$groupExpression} FROM {$groups} WHERE {$groups}.id = {$groupColumn})) {$direction}");',
+    'app/Support/Query/AssociationSort.php: $query->orderByRaw("(SELECT {$expression} FROM {$table} WHERE {$table}.id = {$key}) {$direction}");',
+    'app/Support/Query/IssueComputedSortFields.php: return $query->orderByRaw("{$root} {$direction}")->orderByRaw("{$path} asc");',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::IsEmpty => $query->whereRaw("{$hours} = 0"),',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::IsNotEmpty => $query->whereRaw("{$hours} > 0"),',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::GreaterOrEqual => $query->whereRaw("{$hours} >= ?", [$first]),',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::LessOrEqual => $query->whereRaw("{$hours} <= ?", [$first]),',
     'app/Support/Query/IssueExtraFilterFields.php: FilterOperator::Between => $query->whereRaw("{$hours} BETWEEN ? AND ?", [$first, round((float) $values[1], 2)]),',
     'app/Support/Query/IssueExtraFilterFields.php: default => $query->whereRaw("{$hours} = ?", [$first]),',
-    'app/Support/Query/TimeEntryColumns.php: $query->orderByRaw("{$sql} IS NOT NULL {$order}, {$sql} {$order}", [...$value->getBindings(), ...$value->getBindings()]);',
+    'app/Support/Query/TimeEntryColumns.php: $query->orderByRaw("{$blank} IS NOT NULL {$order}", $blankBindings);',
+    'app/Support/Query/TimeEntryColumns.php: $query->orderByRaw("{$sql} {$termOrder}", $bindings);',
+    'app/Support/Query/TimeEntryFilterFieldRegistry.php: ? $query->orderByRaw("YEAR({$spentOn}) {$direction}")->orderByRaw("WEEK({$spentOn}, 3) {$direction}")',
+    'app/Support/Query/TimeEntryFilterFieldRegistry.php: : $query->orderByRaw("EXTRACT(YEAR FROM {$spentOn}) {$direction}")->orderByRaw("EXTRACT(WEEK FROM {$spentOn}) {$direction}");',
     'app/Support/Reports/IssueReport.php: ->selectRaw("{$column} as dimension_value, status_id, COUNT(*) as total")',
     'app/Support/Reports/IssueReport.php: ->groupByRaw("{$column}, status_id")',
     'resources/views/livewire/issues/index.blade.php: ->selectRaw("custom_field_values.{$storageColumn} as group_key, SUM(time_entries.hours) as spent")',

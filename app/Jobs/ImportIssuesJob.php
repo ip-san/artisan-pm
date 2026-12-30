@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Concerns\ImportsCsvRows;
 use App\Enums\EnumerationType;
 use App\Enums\ImportStatus;
 use App\Models\CustomField;
@@ -18,7 +19,6 @@ use App\Models\User;
 use App\Models\Version;
 use App\Services\IssueService;
 use App\Support\Format\Hours;
-use App\Support\Import\CsvReader;
 use App\Support\Mail\MailSuppression;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,7 +26,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -41,18 +40,7 @@ use Throwable;
  */
 final class ImportIssuesJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    public int $tries = 1;
-
-    /**
-     * A large CSV can take minutes. Kept under the database queue's
-     * retry_after (660s) and the 15-minute overlap lock of the scheduler's
-     * queue:work (routes/console.php), so no second worker picks the
-     * import up while it is still running. Only enforced where the pcntl
-     * extension is available.
-     */
-    public int $timeout = 600;
+    use Dispatchable, ImportsCsvRows, InteractsWithQueue, Queueable, SerializesModels;
 
     /**
      * The relation columns (Redmine's IssueImport relation_* fields) and
@@ -117,22 +105,13 @@ final class ImportIssuesJob implements ShouldQueue
 
     public function handle(IssueService $issueService): void
     {
-        $this->import->update(['status' => ImportStatus::Processing]);
+        $csv = $this->readImportFile();
 
-        $disk = Storage::disk('local');
-
-        if (! $disk->exists($this->import->file_path)) {
-            $this->import->update([
-                'status' => ImportStatus::Failed,
-                'errors' => [['row' => 0, 'message' => __('アップロードされたファイルが見つかりません。')]],
-            ]);
-
+        if ($csv === null) {
             return;
         }
 
-        ['header' => $header, 'rows' => $rows] = CsvReader::read($disk->path($this->import->file_path));
-
-        $this->import->update(['total_rows' => count($rows)]);
+        ['header' => $header, 'rows' => $rows] = $csv;
 
         $mapping = $this->import->column_mapping;
 
@@ -623,27 +602,5 @@ final class ImportIssuesJob implements ShouldQueue
         )->validate();
 
         return $values;
-    }
-
-    /**
-     * @param  array<string, mixed>  $record
-     * @param  array<string, string>  $mapping
-     */
-    private function mapped(array $record, array $mapping, string $field): ?string
-    {
-        $column = $mapping[$field] ?? null;
-
-        if ($column === null || ! array_key_exists($column, $record)) {
-            return null;
-        }
-
-        $value = $record[$column];
-
-        return $value === null ? null : trim((string) $value);
-    }
-
-    public function failed(Throwable $e): void
-    {
-        $this->import->update(['status' => ImportStatus::Failed]);
     }
 }

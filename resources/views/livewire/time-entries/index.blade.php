@@ -5,13 +5,16 @@ use App\Concerns\ListsTimeEntries;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\SelectsPageSize;
 use App\Concerns\ReordersColumns;
+use App\CustomFields\Formats\AttachmentFormat;
 use App\Enums\QueryType;
+use App\Models\CustomField;
 use App\Models\Project;
 use App\Models\Query as SavedQuery;
 use App\Models\TimeEntry;
 use App\Services\TimeEntryService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Format\Hours;
 use App\Support\Query\ListDefaults;
 use App\Support\Query\ListQueryString;
 use App\Support\Query\QueryFilterEngine;
@@ -20,7 +23,6 @@ use App\Support\Issues\SubprojectScope;
 use App\Support\Query\TimeEntryFilterFieldRegistry;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Number;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -28,6 +30,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
@@ -38,38 +41,7 @@ new #[Layout('components.layouts.app')] class extends Component
     use WithPagination;
     use ReordersColumns;
 
-    /**
-     * Columns selectable for display/CSV export — mirrors issues.index's
-     * own DISPLAY_COLUMNS (Redmine's TimeEntryQuery columns). Sorting by
-     * a column that isn't a registered filter field (project_id here,
-     * tweek) is a harmless no-op rather than a real sort, same as any
-     * unregistered column on the issues list.
-     *
-     * @var array<string, string>
-     */
-    public const DISPLAY_COLUMNS = [
-        'project_id' => 'プロジェクト',
-        'spent_on' => '日付',
-        'created_at' => '作成日',
-        'tweek' => '週',
-        'author_id' => '作成者',
-        'user_id' => 'ユーザー',
-        'activity_id' => '作業分類',
-        'issue_id' => '課題',
-        'comments' => 'コメント',
-        'hours' => '時間',
-    ];
-
     public Project $project;
-
-    #[Url]
-    public ?string $sortKey = 'spent_on';
-
-    #[Url]
-    public string $sortDirection = 'desc';
-
-    #[Url]
-    public ?string $groupBy = null;
 
     /** @var array<int, string> */
     #[Url]
@@ -156,7 +128,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     protected function hoursCell(TimeEntry $entry): string
     {
-        return \App\Support\Format\Hours::format($entry->hours, false);
+        return Hours::format($entry->hours, false);
     }
 
     public function applyFilters(): void
@@ -177,21 +149,7 @@ new #[Layout('components.layouts.app')] class extends Component
             ->where(fn ($q) => $q->where('project_id', $this->project->id)->orWhereNull('project_id'))
             ->findOrFail($queryId);
 
-        abort_unless($query->visibleTo(auth()->user()), 403);
-
-        $this->applySavedQueryFilters($query);
-
-        $this->columns = $query->column_names !== [] ? $query->column_names : ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS;
-        $this->groupBy = $query->group_by;
-
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-
-        if ($query->sort_criteria !== [] && $query->sort_criteria !== null) {
-            [$this->sortKey, $this->sortDirection] = $query->sort_criteria[0];
-        }
-
-        unset($this->timeEntries, $this->groupedTimeEntries);
+        $this->openSavedTimeEntryQuery($query, ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS);
     }
 
     #[Computed]
@@ -319,7 +277,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * The context menu's custom field submenus (Redmine's
      * context_menus/time_entries `@options_by_custom_field`).
      *
-     * @return Collection<int, array{field: \App\Models\CustomField, options: array<string, string>}>
+     * @return Collection<int, array{field: CustomField, options: array<string, string>}>
      */
     #[Computed]
     public function contextMenuCustomFields(): Collection
@@ -353,13 +311,13 @@ new #[Layout('components.layouts.app')] class extends Component
      * The custom fields the bulk edit can set: single-value ones the viewer may
      * see and edit in the project the entries land in.
      *
-     * @return Collection<int, \App\Models\CustomField>
+     * @return Collection<int, CustomField>
      */
     #[Computed]
     public function bulkCustomFields(): Collection
     {
         return (new TimeEntry)->forceFill(['project_id' => $this->bulkTargetProject->id])->relevantCustomFields()
-            ->filter(fn (\App\Models\CustomField $field) => ! $field->multiple && ! $field->format() instanceof \App\CustomFields\Formats\AttachmentFormat && $field->editableBy(auth()->user()))
+            ->filter(fn (CustomField $field) => ! $field->multiple && ! $field->format() instanceof AttachmentFormat && $field->editableBy(auth()->user()))
             ->values();
     }
 
@@ -385,7 +343,7 @@ new #[Layout('components.layouts.app')] class extends Component
             $this->authorize('create', [TimeEntry::class, $target]);
         }
 
-        $this->bulkHours = \App\Support\Format\Hours::normalizeInput($this->bulkHours);
+        $this->bulkHours = Hours::normalizeInput($this->bulkHours);
 
         $data = $this->validate([
             'bulkActivityId' => ['nullable', Rule::in($target->activities(includeInactive: true)->pluck('id')->all())],
@@ -403,7 +361,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // Only the fields given a value are validated and set.
         $customFieldInput = collect($this->bulkCustomFieldValues)->filter(fn ($value) => filled($value))->only($this->bulkCustomFields->pluck('id')->all())->all();
         // A user or version field is checked against the target project's values.
-        $customFieldRules = collect(\App\Models\CustomField::formValidationRules($this->bulkCustomFields->whereIn('id', array_keys($customFieldInput)), project: $this->bulkTargetProject))
+        $customFieldRules = collect(CustomField::formValidationRules($this->bulkCustomFields->whereIn('id', array_keys($customFieldInput)), project: $this->bulkTargetProject))
             ->mapWithKeys(fn ($rules, $key) => [str_replace('customFieldValues.', 'bulkCustomFieldValues.', $key) => $rules])->all();
         if ($customFieldRules !== []) {
             $this->validate($customFieldRules);
@@ -506,7 +464,7 @@ new #[Layout('components.layouts.app')] class extends Component
         ]);
     }
 
-    public function exportCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportCsv(): StreamedResponse
     {
         $this->authorize('viewAny', [TimeEntry::class, $this->project]);
 
@@ -720,38 +678,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 </div>
             </div>
 
-            @if ($this->bulkCustomFields->isNotEmpty())
-                <div class="grid grid-cols-2 gap-3 sm:grid-cols-3" data-bulk-custom-fields>
-                    @foreach ($this->bulkCustomFields as $field)
-                        <div wire:key="bulk-cf-{{ $field->id }}">
-                            <label class="block text-xs font-medium text-neutral-700">{{ $field->name }}</label>
-                            @if ($field->format() instanceof \App\CustomFields\Formats\ProjectScopedFormat)
-                                <select wire:model="bulkCustomFieldValues.{{ $field->id }}" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
-                                    <option value="">{{ __('変更なし') }}</option>
-                                    @foreach ($field->optionsFor($this->bulkTargetProject) as $value => $label)
-                                        <option value="{{ $value }}">{{ $label }}</option>
-                                    @endforeach
-                                </select>
-                            @elseif (in_array($field->field_format, [\App\Enums\CustomFieldFormat::List, \App\Enums\CustomFieldFormat::Enumeration, \App\Enums\CustomFieldFormat::Bool], true))
-                                <select wire:model="bulkCustomFieldValues.{{ $field->id }}" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
-                                    <option value="">{{ __('変更なし') }}</option>
-                                    @if ($field->field_format === \App\Enums\CustomFieldFormat::Bool)
-                                        <option value="1">{{ __('はい') }}</option>
-                                        <option value="0">{{ __('いいえ') }}</option>
-                                    @else
-                                        @foreach ($field->format()->options($field) as $value => $label)
-                                            <option value="{{ $value }}">{{ $label }}</option>
-                                        @endforeach
-                                    @endif
-                                </select>
-                            @else
-                                <input type="text" wire:model="bulkCustomFieldValues.{{ $field->id }}" placeholder="{{ __('変更なし') }}" class="mt-1 block w-full rounded-md border-neutral-300 text-sm">
-                            @endif
-                            @error("bulkCustomFieldValues.{$field->id}") <p class="mt-1 text-xs text-danger-bolder">{{ $message }}</p> @enderror
-                        </div>
-                    @endforeach
-                </div>
-            @endif
+            <x-bulk-custom-fields :fields="$this->bulkCustomFields" :scoped-options="fn ($field) => $field->optionsFor($this->bulkTargetProject)" />
 
             <div>
                 <label for="field-bulkComments" class="block text-xs font-medium text-neutral-700">{{ __('コメント(変更する場合のみ入力)') }}</label>
@@ -790,12 +717,16 @@ new #[Layout('components.layouts.app')] class extends Component
                         @endif
                         @foreach ($columns as $columnKey)
                             <th wire:key="column-heading-{{ $columnKey }}" class="px-4 py-2">
-                                <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                @if ($this->isSortableColumn($columnKey))
+                                    <button wire:click="sortBy('{{ $columnKey }}')" class="flex items-center gap-1 hover:text-neutral-900">
+                                        {{ $this->availableColumns[$columnKey] ?? $columnKey }}
+                                        @if ($sortKey === $columnKey)
+                                            <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
+                                        @endif
+                                    </button>
+                                @else
                                     {{ $this->availableColumns[$columnKey] ?? $columnKey }}
-                                    @if ($sortKey === $columnKey)
-                                        <span>{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
-                                    @endif
-                                </button>
+                                @endif
                             </th>
                         @endforeach
                         @if ($this->canManage)

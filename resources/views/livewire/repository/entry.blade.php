@@ -1,8 +1,8 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
 use App\Models\Project;
-use App\Models\Repository;
 use App\Support\Scm\CodesetConverter;
 use App\Support\Scm\DisplayLimits;
 use Livewire\Attributes\Computed;
@@ -12,9 +12,7 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public string $path;
 
@@ -27,13 +25,8 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function mount(Project $project, string $path, ?string $repositoryParam = null): void
     {
-        $this->authorize('browse', [Repository::class, $project]);
+        $this->openRepository($project, $repositoryParam, 'browse');
 
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
-
-        $this->project = $project;
-        $this->repository = $repository;
         $this->path = trim($path, '/');
     }
 

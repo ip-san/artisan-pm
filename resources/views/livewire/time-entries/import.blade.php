@@ -19,20 +19,6 @@ new #[Layout('components.layouts.app')] class extends Component
      * labels — mirrors Redmine's TimeEntryImport::AUTO_MAPPABLE_FIELDS
      * (activity/user/issue_id/spent_on/hours/comments).
      *
-     * @var array<string, string>
-     */
-    public const IMPORTABLE_FIELDS = [
-        'spent_on' => '日付(必須)',
-        'hours' => '時間(必須)',
-        'activity' => '作業分類(名前)',
-        'issue' => '課題(#番号)',
-        'user' => 'ユーザー(メールアドレス、log_time_for_other_users権限が必要)',
-        'comments' => 'コメント',
-    ];
-
-    /**
-     * Translated labels for IMPORTABLE_FIELDS (constants can't call __()).
-     *
      * @return array<string, string>
      */
     public function importableFieldLabels(): array
@@ -70,7 +56,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $this->headers = CsvReader::header($this->csvFile->getRealPath());
 
-        foreach (array_keys(self::IMPORTABLE_FIELDS) as $field) {
+        foreach (array_keys($this->importableFieldLabels()) as $field) {
             $match = collect($this->headers)->first(
                 fn (string $header) => Str::contains(Str::lower($header), $field)
             );
@@ -121,15 +107,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 <h2 class="text-sm font-semibold text-neutral-900 mb-3">{{ __('列のマッピング') }}</h2>
                 <div class="space-y-3">
                     @foreach ($this->importableFieldLabels() as $field => $label)
-                        <div class="grid grid-cols-2 items-center gap-3">
-                            <label for="field-mapping-{{ $field }}" class="text-sm text-neutral-700">{{ $label }}</label>
-                            <select id="field-mapping-{{ $field }}" wire:model="mapping.{{ $field }}" class="block w-full rounded-md border-neutral-300 text-sm">
-                                <option value="">{{ __('(マッピングしない)') }}</option>
-                                @foreach ($headers as $header)
-                                    <option value="{{ $header }}">{{ $header }}</option>
-                                @endforeach
-                            </select>
-                        </div>
+                        <x-import.column-mapping-row :field="$field" :label="$label" :headers="$headers" />
                     @endforeach
                 </div>
                 @error('mapping.hours') <p class="mt-2 text-sm text-danger-bolder">{{ $message }}</p> @enderror

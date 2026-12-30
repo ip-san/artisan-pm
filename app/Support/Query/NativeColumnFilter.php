@@ -16,6 +16,7 @@ final class NativeColumnFilter implements FilterableField
      * @param  ?Closure(): array<int|string, string>  $optionsResolver
      * @param  bool  $storesTime  a date filter on a timestamp column (created_at…):
      *                            the typed dates are days in the viewer's zone
+     * @param  ?Closure(Builder<*>, string): Builder<*>  $sortUsing  how the column sorts when not by its own value (a lookup's position or name)
      */
     public function __construct(
         private readonly string $key,
@@ -27,6 +28,7 @@ final class NativeColumnFilter implements FilterableField
         private readonly bool $sortable = true,
         private readonly bool $storesTime = false,
         private readonly bool $resolvesMe = false,
+        private readonly ?Closure $sortUsing = null,
     ) {}
 
     public function key(): string
@@ -68,7 +70,13 @@ final class NativeColumnFilter implements FilterableField
 
     public function applySort(Builder $query, string $direction): Builder
     {
-        return $query->orderBy($this->column, $direction === 'desc' ? 'desc' : 'asc');
+        $direction = $direction === 'desc' ? 'desc' : 'asc';
+
+        if ($this->sortUsing !== null) {
+            return ($this->sortUsing)($query, $direction);
+        }
+
+        return $query->orderBy($this->column, $direction);
     }
 
     public function isSortable(): bool

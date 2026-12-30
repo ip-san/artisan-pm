@@ -1,9 +1,9 @@
 <?php
 
+use App\Concerns\OpensProjectRepository;
 use App\Enums\ScmCapability;
 use App\Models\Changeset;
 use App\Models\Project;
-use App\Models\Repository;
 use App\Support\Scm\DisplayLimits;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\Computed;
@@ -13,9 +13,7 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
-    public Project $project;
-
-    public Repository $repository;
+    use OpensProjectRepository;
 
     public Changeset $fromChangeset;
 
@@ -34,18 +32,11 @@ new #[Layout('components.layouts.app')] class extends Component
      */
     public function mount(Project $project, ?string $repositoryParam = null): void
     {
-        $this->authorize('viewAny', [Repository::class, $project]);
-
-        $repository = $project->resolveRepository($repositoryParam);
-        abort_if($repository === null, 404);
         // B'-03: a Filesystem repository has no diff — the page doesn't apply.
-        abort_unless($repository->supports(ScmCapability::Diff), 404);
-
-        $this->project = $project;
-        $this->repository = $repository;
+        $this->openRepository($project, $repositoryParam, 'viewAny', ScmCapability::Diff);
 
         $endpoints = collect([$this->from, $this->to])
-            ->map(fn (string $revision) => $repository->changesets()->where('revision', $revision)->first());
+            ->map(fn (string $revision) => $this->repository->changesets()->where('revision', $revision)->first());
 
         abort_if($endpoints->contains(null) || $this->from === $this->to, 404);
 

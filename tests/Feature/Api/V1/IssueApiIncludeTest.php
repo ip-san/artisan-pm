@@ -15,6 +15,7 @@ use App\Models\Role;
 use App\Models\Tracker;
 use App\Models\User;
 use App\Models\WorkflowTransition;
+use App\Support\Preferences\UserPreferences;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
@@ -413,4 +414,92 @@ test('a leaf issue reports an empty children list and the nested load stays quer
     // (this tree gives every level its own tracker, the worst case), so the
     // budget leaves room for that on top of the tree walk itself.
     expect($queries)->toBeLessThan(80);
+});
+
+test('custom_fields lists a role-restricted field only to an admin and to a member holding one of its roles', function () {
+    $project = Project::factory()->create();
+    $tracker = Tracker::factory()->create();
+    $allowedRole = Role::factory()->create(['permissions' => ['view_issues']]);
+    $field = CustomField::factory()->create(['customized_type' => CustomizableType::Issue, 'name' => 'Restricted']);
+    $field->roles()->attach($allowedRole);
+    $field->trackers()->attach($tracker);
+    $insider = User::factory()->create();
+    Member::factory()->for($project)->for($insider)->create()->roles()->attach($allowedRole);
+    $outsider = includeTestMember($project);
+    $admin = User::factory()->create(['is_admin' => true]);
+    $issue = Issue::factory()->for($project)->create([...includeTestIssueDefaults(), 'tracker_id' => $tracker->id]);
+
+    foreach ([[$admin, true], [$insider, true], [$outsider, false]] as [$viewer, $sees]) {
+        Passport::actingAs($viewer);
+
+        $names = collect($this->getJson("/api/v1/issues/{$issue->id}")->assertOk()->json('data.custom_fields'))->pluck('name');
+
+        expect($names->contains('Restricted'))->toBe($sees);
+    }
+});
+
+test('a journal with no notes whose every detail is hidden from the caller is left out', function () {
+    $project = Project::factory()->create();
+    $user = includeTestMember($project);
+    $issue = Issue::factory()->for($project)->create(includeTestIssueDefaults());
+    $field = CustomField::factory()->create(['customized_type' => CustomizableType::Issue]);
+    $field->roles()->attach(Role::factory()->create(['permissions' => []]));
+
+    $hidden = $issue->journals()->create(['user_id' => $user->id]);
+    $hidden->details()->create(['property' => 'cf', 'prop_key' => (string) $field->id, 'old_value' => null, 'new_value' => 'x']);
+    $issue->journals()->create(['user_id' => $user->id, 'notes' => 'Kept']);
+
+    Passport::actingAs($user);
+
+    $journals = $this->getJson("/api/v1/issues/{$issue->id}?include=journals")->assertOk()->json('data.journals');
+
+    expect(collect($journals)->pluck('notes')->all())->toBe(['Kept']);
+});
+
+test('journals and changesets come newest first for a user who reads comments in reverse order', function () {
+    $project = Project::factory()->create();
+    $user = includeTestMember($project, ['view_issues', 'view_changesets']);
+    UserPreferences::save($user, ['comments_sorting' => 'desc']);
+    $issue = Issue::factory()->for($project)->create(includeTestIssueDefaults());
+    $issue->journals()->create(['user_id' => $user->id, 'notes' => 'First', 'created_at' => now()->subDay()]);
+    $issue->journals()->create(['user_id' => $user->id, 'notes' => 'Second', 'created_at' => now()]);
+    $repository = Repository::factory()->for($project)->create();
+    $older = Changeset::factory()->for($repository)->create(['revision' => 'old', 'committed_on' => now()->subDays(2)]);
+    $newer = Changeset::factory()->for($repository)->create(['revision' => 'new', 'committed_on' => now()->subDay()]);
+    $issue->changesets()->attach([$older->id, $newer->id]);
+
+    Passport::actingAs($user);
+
+    $response = $this->getJson("/api/v1/issues/{$issue->id}?include=journals,changesets")->assertOk();
+
+    expect(collect($response->json('data.journals'))->pluck('notes')->all())->toBe(['Second', 'First'])
+        ->and(collect($response->json('data.changesets'))->pluck('revision')->all())->toBe(['new', 'old']);
+});
+
+test('allowed_statuses is empty when the workflow lets the caller move the issue nowhere', function () {
+    $project = Project::factory()->create();
+    $user = includeTestMember($project, ['view_issues', 'edit_issues']);
+    $issue = Issue::factory()->for($project)->create(includeTestIssueDefaults());
+
+    Passport::actingAs($user);
+
+    $this->getJson("/api/v1/issues/{$issue->id}?include=allowed_statuses")->assertOk()->assertJsonPath('data.allowed_statuses', []);
+});
+
+test('allowed_statuses leaves out a closed current status when the issue has open subtasks', function () {
+    $project = Project::factory()->create();
+    $user = includeTestMember($project, ['view_issues', 'edit_issues']);
+    $tracker = Tracker::factory()->create();
+    $role = Role::query()->latest('id')->firstOrFail();
+    $closed = IssueStatus::factory()->create(['name' => 'Closed', 'is_closed' => true, 'position' => 1]);
+    $reopened = IssueStatus::factory()->create(['name' => 'Reopened', 'position' => 2]);
+    WorkflowTransition::create(['tracker_id' => $tracker->id, 'role_id' => $role->id, 'old_status_id' => $closed->id, 'new_status_id' => $reopened->id, 'author' => false, 'assignee' => false]);
+    $issue = Issue::factory()->for($project)->create([...includeTestIssueDefaults(), 'tracker_id' => $tracker->id, 'status_id' => $closed->id]);
+    Issue::factory()->for($project)->create([...includeTestIssueDefaults(), 'parent_id' => $issue->id]);
+
+    Passport::actingAs($user);
+
+    $statuses = $this->getJson("/api/v1/issues/{$issue->id}?include=allowed_statuses")->assertOk()->json('data.allowed_statuses');
+
+    expect(collect($statuses)->pluck('name')->all())->toBe(['Reopened']);
 });

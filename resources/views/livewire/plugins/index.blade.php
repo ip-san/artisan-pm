@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Setting;
+use App\Support\Plugins\Plugin;
 use App\Support\Plugins\PluginLoader;
 use App\Support\Plugins\PluginManager;
 use App\Support\Plugins\PluginManifest;
@@ -23,14 +24,14 @@ new #[Layout('components.layouts.app')] class extends Component
      * plugin registers itself too, so those are listed with their folder
      * instead).
      *
-     * @return Collection<int, \App\Support\Plugins\Plugin>
+     * @return Collection<int, Plugin>
      */
     public function plugins(): Collection
     {
         $discovered = array_keys(app(PluginLoader::class)->discovered());
 
         return collect(app(PluginManager::class)->plugins())
-            ->reject(fn (\App\Support\Plugins\Plugin $plugin) => in_array($plugin->id, $discovered, true))
+            ->reject(fn (Plugin $plugin) => in_array($plugin->id, $discovered, true))
             ->values();
     }
 
