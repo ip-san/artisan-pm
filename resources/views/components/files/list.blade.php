@@ -7,19 +7,7 @@
 <ul class="divide-y divide-neutral-100">
     @forelse ($files as $media)
         <li class="px-4 py-2 text-sm" wire:key="{{ $keyPrefix }}-{{ $media->id }}">
-            <div class="flex items-center justify-between">
-                <span class="flex items-center gap-2">
-                    <x-attachment-thumbnail :media="$media" />
-                    <a href="{{ route('attachments.show', $media) }}" target="_blank" rel="noopener noreferrer" class="text-brand-bold hover:underline">
-                        {{ $media->file_name }}
-                    </a>
-                </span>
-                <span class="flex items-center gap-2">
-                    <span class="text-neutral-500">{{ $media->human_readable_size }}</span>
-                    <x-download-count :media="$media" />
-                    <x-attachment-preview-link :media="$media" />
-                </span>
-            </div>
+            <x-attachment-row :media="$media" />
             <x-attachment-description :media="$media" :editable="$editable" />
         </li>
     @empty

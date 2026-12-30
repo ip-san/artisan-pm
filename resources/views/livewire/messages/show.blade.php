@@ -290,23 +290,12 @@ new #[Layout('components.layouts.app')] class extends Component
         <ul class="mb-2 space-y-1">
             @foreach ($topic->attachments() as $media)
                 <li class="text-sm" wire:key="topic-attachment-{{ $media->id }}">
-                    <div class="flex items-center justify-between">
-                        <span class="flex items-center gap-2">
-                            <x-attachment-thumbnail :media="$media" />
-                            <a href="{{ route('attachments.show', $media) }}" target="_blank" rel="noopener noreferrer" class="text-brand-bold hover:underline">
-                                {{ $media->file_name }}
-                            </a>
-                        </span>
-                        <span class="flex items-center gap-2">
-                            <span class="text-neutral-500">{{ $media->human_readable_size }}</span>
-                            <x-download-count :media="$media" />
-<x-attachment-preview-link :media="$media" />
-                            @can('update', $topic)
-                                <button wire:click="deleteAttachment({{ $topic->id }}, {{ $media->id }})" wire:confirm="{{ __('この添付ファイルを削除しますか?') }}"
-                                    class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
-                            @endcan
-                        </span>
-                    </div>
+                    <x-attachment-row :media="$media">
+                        @can('update', $topic)
+                            <button wire:click="deleteAttachment({{ $topic->id }}, {{ $media->id }})" wire:confirm="{{ __('この添付ファイルを削除しますか?') }}"
+                                class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
+                        @endcan
+                    </x-attachment-row>
                     <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $topic)" :save-action="'updateAttachmentDescription('.$topic->id.', '.$media->id.')'" />
                 </li>
             @endforeach
@@ -326,23 +315,12 @@ new #[Layout('components.layouts.app')] class extends Component
                     <ul class="mt-2 space-y-1">
                         @foreach ($reply->attachments() as $media)
                             <li class="text-sm" wire:key="reply-attachment-{{ $media->id }}">
-                                <div class="flex items-center justify-between">
-                                    <span class="flex items-center gap-2">
-                                        <x-attachment-thumbnail :media="$media" />
-                                        <a href="{{ route('attachments.show', $media) }}" target="_blank" rel="noopener noreferrer" class="text-brand-bold hover:underline">
-                                            {{ $media->file_name }}
-                                        </a>
-                                    </span>
-                                    <span class="flex items-center gap-2">
-                                        <span class="text-neutral-500">{{ $media->human_readable_size }}</span>
-                                        <x-download-count :media="$media" />
-<x-attachment-preview-link :media="$media" />
-                                        @can('update', $reply)
-                                            <button wire:click="deleteAttachment({{ $reply->id }}, {{ $media->id }})" wire:confirm="{{ __('この添付ファイルを削除しますか?') }}"
-                                                class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
-                                        @endcan
-                                    </span>
-                                </div>
+                                <x-attachment-row :media="$media">
+                                    @can('update', $reply)
+                                        <button wire:click="deleteAttachment({{ $reply->id }}, {{ $media->id }})" wire:confirm="{{ __('この添付ファイルを削除しますか?') }}"
+                                            class="text-danger-bolder hover:underline">{{ __('削除') }}</button>
+                                    @endcan
+                                </x-attachment-row>
                                 <x-attachment-description :media="$media" :editable="\Illuminate\Support\Facades\Gate::check('update', $reply)" :save-action="'updateAttachmentDescription('.$reply->id.', '.$media->id.')'" />
                             </li>
                         @endforeach
