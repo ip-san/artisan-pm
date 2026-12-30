@@ -1,9 +1,9 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
 use App\Concerns\ManagesWatchers;
 use App\Models\Project;
 use App\Models\WikiPage;
-use App\Services\AttachmentService;
 use App\Services\WikiPageService;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Markdown\WikiSectionEditLinkInjector;
@@ -18,14 +18,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
     use ManagesWatchers;
 
     public Project $project;
 
     public WikiPage $wikiPage;
-
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
 
     public ?int $moveToProjectId = null;
 
@@ -39,9 +37,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->project = $project;
         $this->wikiPage = $wikiPage->load(['parent', 'currentVersion.author']);
 
-        foreach ($this->wikiPage->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -215,19 +211,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->wikiPage->attachments()->firstWhere('id', $mediaId)?->delete();
     }
 
-    /**
-     * Matches Redmine's Attachment#description — see the same feature on
-     * issues.show for the reasoning behind reading from the bound array
-     * rather than taking the value as a parameter.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): WikiPage
     {
-        $this->authorize('update', $this->wikiPage);
-
-        $media = $this->wikiPage->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
+        return $this->wikiPage;
     }
 }; ?>
 

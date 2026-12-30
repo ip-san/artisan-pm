@@ -1,10 +1,10 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
 use App\Concerns\ManagesWatchers;
 use App\Models\News;
 use App\Models\NewsComment;
 use App\Models\Project;
-use App\Services\AttachmentService;
 use App\Services\NewsService;
 use App\Services\ReactionService;
 use Illuminate\Database\Eloquent\Collection;
@@ -14,6 +14,7 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
     use ManagesWatchers;
 
     public Project $project;
@@ -21,9 +22,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public News $news;
 
     public string $commentContent = '';
-
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
 
     public function mount(Project $project, News $news): void
     {
@@ -35,9 +33,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->project = $project;
         $this->news = $news->load('author', 'reactions', 'watchers.user');
 
-        foreach ($this->news->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -135,19 +131,9 @@ new #[Layout('components.layouts.app')] class extends Component
         app(ReactionService::class)->toggle($reactable, $user);
     }
 
-    /**
-     * Matches Redmine's Attachment#description — see the same feature on
-     * issues.show for the reasoning behind reading from the bound array
-     * rather than taking the value as a parameter.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): News
     {
-        $this->authorize('update', $this->news);
-
-        $media = $this->news->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
+        return $this->news;
     }
 }; ?>
 

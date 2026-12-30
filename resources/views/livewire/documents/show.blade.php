@@ -1,9 +1,9 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
 use App\Models\CustomField;
 use App\Models\Document;
 use App\Models\Project;
-use App\Services\AttachmentService;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -11,12 +11,11 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
+
     public Project $project;
 
     public Document $document;
-
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
 
     public function mount(Project $project, Document $document): void
     {
@@ -25,9 +24,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->project = $project;
         $this->document = $document->load('category');
 
-        foreach ($this->document->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -53,19 +50,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->redirect(route('documents.index', $this->project), navigate: true);
     }
 
-    /**
-     * Matches Redmine's Attachment#description — see the same feature on
-     * issues.show for the reasoning behind reading from the bound array
-     * rather than taking the value as a parameter.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): Document
     {
-        $this->authorize('update', $this->document);
-
-        $media = $this->document->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
+        return $this->document;
     }
 }; ?>
 

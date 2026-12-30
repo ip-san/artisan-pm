@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\DescribesAttachments;
 use App\Enums\CustomFieldFormat;
 use App\Enums\IssueRelationType;
 use App\Enums\IssueTimeEntryDisposition;
@@ -15,7 +16,6 @@ use App\Models\TimeEntry;
 use App\Models\Tracker;
 use App\Models\User;
 use App\Rules\IssueRelationTarget;
-use App\Services\AttachmentService;
 use App\Services\IssueJournalizer;
 use App\Services\IssueService;
 use App\Services\ReactionService;
@@ -33,6 +33,8 @@ use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use DescribesAttachments;
+
     /**
      * Everything a rendered Journal row needs: its author and detail rows,
      * plus the reaction data <x-reaction-button> reads — the count itself
@@ -83,9 +85,6 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public ?int $moveToTrackerId = null;
 
-    /** @var array<int, string> attachment media id => description input value */
-    public array $attachmentDescriptions = [];
-
     public function mount(Project $project, Issue $issue): void
     {
         $this->authorize('view', $issue);
@@ -94,9 +93,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->timeEntryTodo = IssueTimeEntryDisposition::defaultForIssueDeletion()->value;
         $this->issue = $issue->load(['tracker', 'status', 'priority', 'category', 'author', 'assignedTo', 'assignedToGroup', 'fixedVersion', ...self::JOURNAL_RELATIONS, 'reactions', 'customFieldValues', 'relationsFrom.to.tracker', 'relationsFrom.to.project', 'relationsTo.from.tracker', 'relationsTo.from.project', 'parent.tracker', 'parent.status', 'children.tracker', 'children.status', 'watchers.user', 'changesets.repository.project']);
 
-        foreach ($this->issue->attachments() as $media) {
-            $this->attachmentDescriptions[$media->id] = (string) $media->getCustomProperty('description', '');
-        }
+        $this->fillAttachmentDescriptions();
     }
 
     /**
@@ -699,21 +696,9 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->reloadJournals();
     }
 
-    /**
-     * Matches Redmine's Attachment#description — free text edited from
-     * wherever the attachment is listed, not just at upload time. Read
-     * from the bound attachmentDescriptions array (keyed by media id,
-     * pre-filled in mount()) rather than taking the value as a parameter,
-     * since a wire:click can't read a sibling input's live value directly.
-     */
-    public function updateAttachmentDescription(int $mediaId): void
+    protected function attachmentOwner(): Issue
     {
-        $this->authorize('update', $this->issue);
-
-        $media = $this->issue->attachments()->firstWhere('id', $mediaId);
-        abort_if($media === null, 404);
-
-        app(AttachmentService::class)->describe($media, $this->attachmentDescriptions[$mediaId] ?? null);
+        return $this->issue;
     }
 
     public bool $confirmingDelete = false;
