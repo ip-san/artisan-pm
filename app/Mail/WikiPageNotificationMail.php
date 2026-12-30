@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Concerns\FormatsDatesForRecipient;
-use App\Models\Setting;
 use App\Models\User;
 use App\Models\WikiPage;
 use App\Support\Mail\EmailDecorations;
 use App\Support\Mail\MessageIdentity;
+use App\Support\Mail\SenderAddress;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\Mailables\Headers;
@@ -44,35 +43,23 @@ final class WikiPageNotificationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $fromAddress = Setting::get('mail_from');
-
         $replace = ['project' => $this->wikiPage->project->name, 'title' => $this->wikiPage->title];
 
         return new Envelope(
             subject: $this->eventType === 'created'
                 ? __('[:project] Wikiページ「:title」が追加されました', $replace)
                 : __('[:project] Wikiページ「:title」が更新されました', $replace),
-            from: filled($fromAddress) ? new Address($fromAddress) : null,
+            from: SenderAddress::configured(),
         );
     }
 
     public function content(): Content
     {
-        $data = [
+        return EmailDecorations::content('mail.wiki-pages.notification', [
             'wikiPage' => $this->wikiPage,
             'eventType' => $this->eventType,
             'actor' => $this->actor,
-            'header' => Setting::get('emails_header', ''),
-            'footer' => Setting::get('emails_footer', ''),
-            'headerHtml' => EmailDecorations::headerHtml(),
-            'footerHtml' => EmailDecorations::footerHtml(),
             'url' => route('wiki.show', [$this->wikiPage->project, $this->wikiPage]),
-        ];
-
-        if ((bool) Setting::get('plain_text_mail', false)) {
-            return new Content(text: 'mail.wiki-pages.notification-text', with: $data);
-        }
-
-        return new Content(view: 'mail.wiki-pages.notification', text: 'mail.wiki-pages.notification-text', with: $data);
+        ]);
     }
 }

@@ -6,12 +6,11 @@ namespace App\Mail;
 
 use App\Concerns\FormatsDatesForRecipient;
 use App\Models\Message;
-use App\Models\Setting;
 use App\Support\Mail\EmailDecorations;
 use App\Support\Mail\MessageIdentity;
+use App\Support\Mail\SenderAddress;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\Mailables\Headers;
@@ -55,31 +54,19 @@ final class ProjectEventNotificationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $fromAddress = Setting::get('mail_from');
-
         return new Envelope(
             subject: $this->subjectLine,
-            from: filled($fromAddress) ? new Address($fromAddress) : null,
+            from: SenderAddress::configured(),
         );
     }
 
     public function content(): Content
     {
-        $data = [
+        return EmailDecorations::content('mail.project-event.notification', [
             'headline' => $this->headline,
             'title' => $this->title,
             'url' => $this->url,
             'body' => $this->body,
-            'header' => Setting::get('emails_header', ''),
-            'footer' => Setting::get('emails_footer', ''),
-            'headerHtml' => EmailDecorations::headerHtml(),
-            'footerHtml' => EmailDecorations::footerHtml(),
-        ];
-
-        if ((bool) Setting::get('plain_text_mail', false)) {
-            return new Content(text: 'mail.project-event.notification-text', with: $data);
-        }
-
-        return new Content(view: 'mail.project-event.notification', text: 'mail.project-event.notification-text', with: $data);
+        ]);
     }
 }
