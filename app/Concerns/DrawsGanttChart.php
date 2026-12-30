@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Concerns;
 
 use App\Models\Issue;
+use App\Models\Project;
 use App\Models\Setting;
 use App\Models\Version;
 use App\Services\GanttService;
@@ -12,6 +13,7 @@ use App\Support\Format\DateTimes;
 use App\Support\Gantt\GanttChart;
 use App\Support\Gantt\GanttImageRenderer;
 use App\Support\Gantt\GanttLine;
+use App\Support\Gantt\GanttRow;
 use App\Support\Gantt\GanttSettings;
 use App\Support\Issues\RelatedIssueColumns;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -204,6 +206,35 @@ trait DrawsGanttChart
     public function zoomOut(): void
     {
         $this->zoom = max(1, min(4, $this->zoom) - 1);
+    }
+
+    /**
+     * The chart's rows grouped under project headings, as Redmine's
+     * Gantt#render draws them: each project's heading, then its issue tree
+     * and its milestones one level deeper.
+     *
+     * @param  Collection<int, Collection<int, GanttRow>>  $trees  the issue trees, keyed by project id
+     * @param  Collection<int, Collection<int, Version>>  $milestones  the versions to mark, keyed by project id
+     * @param  array<int, array{0: Project, 1: int}>  $headedProjects  the projects to head, each with its depth
+     * @return Collection<int, array{kind: string, depth: int, project: Project, row?: GanttRow, version?: Version}>
+     */
+    private function projectHeadedLines(Collection $trees, Collection $milestones, array $headedProjects): Collection
+    {
+        $lines = collect();
+
+        foreach ($headedProjects as [$project, $depth]) {
+            $lines->push(['kind' => 'project', 'depth' => $depth, 'project' => $project]);
+
+            foreach ($trees->get($project->id, collect()) as $row) {
+                $lines->push(['kind' => 'issue', 'depth' => $depth + 1 + $row->depth, 'project' => $project, 'row' => $row]);
+            }
+
+            foreach ($milestones->get($project->id, collect()) as $version) {
+                $lines->push(['kind' => 'version', 'depth' => $depth + 1, 'project' => $project, 'version' => $version]);
+            }
+        }
+
+        return $lines;
     }
 
     /**

@@ -109,23 +109,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $service = app(GanttService::class);
         $trees = $service->issueTreesByProject($visibleIssues, $matchedIds)->filter(fn (Collection $tree) => $tree->isNotEmpty());
 
-        $milestones = $service->milestonesByProject($trees);
-        $lines = collect();
-
-        foreach ($this->projectTree($trees->keys()) as [$project, $depth]) {
-            $lines->push(['kind' => 'project', 'depth' => $depth, 'project' => $project]);
-            $tree = $trees->get($project->id, collect());
-
-            foreach ($tree as $row) {
-                $lines->push(['kind' => 'issue', 'depth' => $depth + 1 + $row->depth, 'project' => $project, 'row' => $row]);
-            }
-
-            foreach ($milestones->get($project->id, collect()) as $version) {
-                $lines->push(['kind' => 'version', 'depth' => $depth + 1, 'project' => $project, 'version' => $version]);
-            }
-        }
-
-        return $lines;
+        return $this->projectHeadedLines($trees, $service->milestonesByProject($trees), $this->projectTree($trees->keys()));
     }
 
     /**
