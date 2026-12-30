@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Concerns;
 
+use App\Enums\CustomFieldFormat;
+use App\Enums\CustomizableType;
 use App\Enums\FilterFieldType;
 use App\Enums\FilterOperator;
 use App\Enums\ProjectStatus;
@@ -16,10 +18,12 @@ use App\Models\User;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Query\CallbackFilter;
 use App\Support\Query\CustomFieldFilter;
+use App\Support\Query\CustomFieldVisibility;
 use App\Support\Query\FilterableField;
 use App\Support\Query\TextMatch;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 
@@ -231,6 +235,38 @@ trait BuildsQueryFilterConditions
             },
             fn () => $condition->options(),
         );
+    }
+
+    /**
+     * The custom fields of the given kinds offered as filters: those marked
+     * "used as filter", in position order (an attachment field has no value
+     * to compare).
+     *
+     * @param  array<int, CustomizableType>  $types
+     * @return EloquentCollection<int, CustomField>
+     */
+    private function filterableCustomFields(array $types): EloquentCollection
+    {
+        return CustomField::query()
+            ->whereIn('customized_type', $types)
+            ->where('is_filter', true)
+            ->where('field_format', '!=', CustomFieldFormat::Attachment)
+            ->with(['projects', 'roles'])
+            ->orderBy('position')
+            ->get();
+    }
+
+    /**
+     * The ids of the list's projects where the field applies and the
+     * viewer may see it.
+     *
+     * @return array<int, int>
+     */
+    private function visibleScopeProjectIds(CustomField $field, CustomFieldVisibility $visibility): array
+    {
+        $applicable = $this->scopeProjects()->filter(fn (Project $project) => $field->appliesToProject($project))->values();
+
+        return $visibility->visibleProjectIds($field, $applicable) ?? $applicable->pluck('id')->all();
     }
 
     /**

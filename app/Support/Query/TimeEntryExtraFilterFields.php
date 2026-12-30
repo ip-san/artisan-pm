@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Support\Query;
 
 use App\Concerns\BuildsQueryFilterConditions;
-use App\Enums\CustomFieldFormat;
 use App\Enums\CustomizableType;
 use App\Enums\FilterFieldType;
 use App\Enums\FilterOperator;
@@ -95,20 +94,13 @@ final class TimeEntryExtraFilterFields
      */
     private function customFieldFields(): array
     {
-        $fields = CustomField::query()
-            ->whereIn('customized_type', [CustomizableType::TimeEntry, CustomizableType::Issue, CustomizableType::Project, CustomizableType::User])
-            ->where('is_filter', true)
-            ->where('field_format', '!=', CustomFieldFormat::Attachment)
-            ->with(['projects', 'roles'])
-            ->orderBy('position')
-            ->get();
+        $fields = $this->filterableCustomFields([CustomizableType::TimeEntry, CustomizableType::Issue, CustomizableType::Project, CustomizableType::User]);
 
         if ($fields->isEmpty()) {
             return [];
         }
 
         $visibility = CustomFieldVisibility::for($this->viewer);
-        $projects = $this->scopeProjects();
         $filters = [];
 
         foreach ($fields as $field) {
@@ -120,8 +112,7 @@ final class TimeEntryExtraFilterFields
                 continue;
             }
 
-            $applicable = $projects->filter(fn (Project $project) => $field->appliesToProject($project))->values();
-            $visibleIds = $visibility->visibleProjectIds($field, $applicable) ?? $applicable->pluck('id')->all();
+            $visibleIds = $this->visibleScopeProjectIds($field, $visibility);
 
             if ($visibleIds === []) {
                 continue;
