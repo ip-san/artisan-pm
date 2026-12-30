@@ -57,15 +57,12 @@ final class TimeEntry extends Model implements HasMedia
         $this->loadMissing('project');
 
         $fields = $fields->filter(fn (CustomField $field) => $this->project === null || $field->appliesToProject($this->project));
-        $user = auth()->user();
 
-        if ($user?->is_admin || $this->project === null) {
+        if ($this->project === null) {
             return $fields->values();
         }
 
-        $userRoles = $user ? app(AuthorizationService::class)->rolesFor($user, $this->project) : collect();
-
-        return $fields->filter(fn (CustomField $field) => $field->visibleToRoles($userRoles))->values();
+        return $this->customFieldsVisibleTo($fields, auth()->user(), fn (): Project => $this->project);
     }
 
     /**

@@ -154,15 +154,7 @@ final class Version extends Model implements HasMedia
             ->orderBy('position')
             ->get();
 
-        $user = auth()->user();
-
-        if ($user?->is_admin) {
-            return $fields->values();
-        }
-
-        $userRoles = $user ? app(AuthorizationService::class)->rolesFor($user, $this->project) : collect();
-
-        return $fields->filter(fn (CustomField $field) => $field->visibleToRoles($userRoles))->values();
+        return $this->customFieldsVisibleTo($fields, auth()->user(), fn (): Project => $this->project);
     }
 
     /**

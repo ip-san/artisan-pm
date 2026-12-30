@@ -611,15 +611,7 @@ final class Issue extends Model implements HasMedia
     {
         $user = func_num_args() === 0 ? auth()->user() : $viewer;
 
-        $fields = $this->availableCustomFields();
-
-        if ($user?->is_admin) {
-            return $fields->values();
-        }
-
-        $userRoles = $user ? app(AuthorizationService::class)->rolesFor($user, $this->project) : collect();
-
-        return $fields->filter(fn (CustomField $field) => $field->visibleToRoles($userRoles))->values();
+        return $this->customFieldsVisibleTo($this->availableCustomFields(), $user, fn (): Project => $this->project);
     }
 
     /**
