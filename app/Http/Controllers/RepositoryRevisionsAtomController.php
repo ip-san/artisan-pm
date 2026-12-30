@@ -8,6 +8,7 @@ use App\Models\Changeset;
 use App\Models\Project;
 use App\Models\Repository;
 use App\Support\Activity\ActivityEntry;
+use App\Support\Feeds\AtomResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
@@ -42,12 +43,10 @@ final class RepositoryRevisionsAtomController extends Controller
                 occurredAt: $changeset->committed_on,
             ));
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => "{$project->name}: ".__('リビジョン'),
             'alternateUrl' => route($repository->routeName('repository.index'), $repository->routeParameters()),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

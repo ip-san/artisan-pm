@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Support\Activity\ActivityEntry;
+use App\Support\Feeds\AtomResponse;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Query\IssueFilterFieldRegistry;
 use App\Support\Query\IssueSortOnlyFields;
@@ -85,12 +86,10 @@ final class IssueAtomController extends Controller
                 occurredAt: $issue->updated_at ?? throw new LogicException('Issue is missing updated_at.'),
             ));
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => ($project !== null ? "{$project->name}: " : '').'Issues - '.config('app.name'),
             'alternateUrl' => $project !== null ? route('issues.index', $project) : route('issues.global-index'),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

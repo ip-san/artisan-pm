@@ -8,6 +8,7 @@ use App\Models\Board;
 use App\Models\Message;
 use App\Models\Project;
 use App\Support\Activity\ActivityEntry;
+use App\Support\Feeds\AtomResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use LogicException;
@@ -37,12 +38,10 @@ final class BoardAtomController extends Controller
                 occurredAt: $message->created_at ?? throw new LogicException('Message is missing created_at.'),
             ));
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => "{$project->name}: {$board->name} - ".config('app.name'),
             'alternateUrl' => route('boards.show', [$project, $board]),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }

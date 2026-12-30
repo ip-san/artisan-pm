@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Support\Activity\ActivityProviderRegistry;
 use App\Support\Activity\CrossProjectEntries;
 use App\Support\Activity\OffByDefault;
+use App\Support\Feeds\AtomResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
@@ -54,12 +55,10 @@ final class GlobalActivityFeedController extends Controller
             ->take(ActivityFeedController::limit())
             ->values();
 
-        $xml = view('feeds.atom', [
+        return AtomResponse::make('feeds.atom', [
             'entries' => $entries,
             'title' => $author !== null ? $author->displayName() : config('app.name').' - '.__('活動'),
             'alternateUrl' => route('activity.global-index'),
-        ])->render();
-
-        return response($xml, 200, ['Content-Type' => 'application/atom+xml; charset=utf-8']);
+        ]);
     }
 }
