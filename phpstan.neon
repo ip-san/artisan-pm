@@ -36,6 +36,7 @@ parameters:
                 - app/Concerns/ListsTimeEntries.php
                 - app/Concerns/ManagesPrincipalMemberships.php
                 - app/Concerns/ManagesSavedQueries.php
+                - app/Concerns/ManagesWatchers.php
                 - app/Concerns/ReordersColumns.php
                 - app/Concerns/SearchesProjects.php
                 - app/Concerns/SelectsPageSize.php

@@ -1,21 +1,21 @@
 <?php
 
+use App\Concerns\ManagesWatchers;
 use App\Models\News;
 use App\Models\NewsComment;
 use App\Models\Project;
-use App\Models\User;
 use App\Services\AttachmentService;
 use App\Services\NewsService;
 use App\Services\ReactionService;
-use App\Services\WatcherService;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use ManagesWatchers;
+
     public Project $project;
 
     public News $news;
@@ -24,10 +24,6 @@ new #[Layout('components.layouts.app')] class extends Component
 
     /** @var array<int, string> attachment media id => description input value */
     public array $attachmentDescriptions = [];
-
-    public ?int $newWatcherId = null;
-
-    public string $watcherSearch = '';
 
     public function mount(Project $project, News $news): void
     {
@@ -98,53 +94,28 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->news->loadMissing('author', 'reactions', 'watchers.user');
     }
 
-    public function toggleWatch(): void
+    protected function watchable(): News
     {
-        $this->authorize('watch', $this->news);
+        return $this->news;
+    }
 
-        app(WatcherService::class)->toggle($this->news, auth()->user());
+    protected function addWatchersAbility(): string
+    {
+        return 'manageWatchers';
+    }
 
-        $this->news->load('watchers.user');
+    protected function deleteWatchersAbility(): string
+    {
+        return 'manageWatchers';
     }
 
     /**
-     * @return Collection<int, User>
+     * Reloads the watchers with their users rather than dropping the
+     * relation, as rendering() reads them on every request.
      */
-    #[Computed]
-    public function watcherCandidates(): Collection
+    protected function refreshWatchers(): void
     {
-        return app(WatcherService::class)->candidates($this->project->users, $this->news->watchers->pluck('user_id'), $this->watcherSearch);
-    }
-
-    public function pickWatcher(int $userId): void
-    {
-        $this->newWatcherId = $userId;
-        $this->addWatcher();
-    }
-
-    public function addWatcher(): void
-    {
-        $this->authorize('manageWatchers', $this->news);
-
-        $data = $this->validate([
-            'newWatcherId' => ['required', Rule::exists('members', 'user_id')->where('project_id', $this->project->id)],
-        ]);
-
-        app(WatcherService::class)->add($this->news, (int) $data['newWatcherId']);
-
-        $this->reset('newWatcherId');
         $this->news->load('watchers.user');
-        unset($this->watcherCandidates);
-    }
-
-    public function removeWatcher(int $userId): void
-    {
-        $this->authorize('manageWatchers', $this->news);
-
-        app(WatcherService::class)->remove($this->news, $userId);
-
-        $this->news->load('watchers.user');
-        unset($this->watcherCandidates);
     }
 
     public function toggleReaction(string $type, int $id): void
@@ -215,36 +186,12 @@ new #[Layout('components.layouts.app')] class extends Component
     </div>
 
     @if ($news->watchers->isNotEmpty() || auth()->user()?->can('manageWatchers', $news))
-        <h2 class="text-sm font-semibold text-neutral-900 mb-2">{{ __('ウォッチャー (:count)', ['count' => $news->watchers->count()]) }}</h2>
-        <ul class="mb-3 flex flex-wrap gap-2">
-            @foreach ($news->watchers as $watcher)
-                <li class="flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-xs text-neutral-700">
-                    {{ $watcher->user->displayName() }}
-                    @can('manageWatchers', $news)
-                        <button wire:click="removeWatcher({{ $watcher->user_id }})" class="text-neutral-500 hover:text-danger-bolder" title="{{ __('ウォッチャーから削除') }}">×</button>
-                    @endcan
-                </li>
-            @endforeach
-        </ul>
-
-        @can('manageWatchers', $news)
-            @if ($watcherSearch !== '' || $this->watcherCandidates->isNotEmpty())
-                <div class="mb-4  relative" data-watcher-search>
-                    <input type="text" wire:model.live.debounce.250ms="watcherSearch" placeholder="{{ __('ウォッチャーを追加(名前・メールで検索)...') }}"
-                        class="block w-72 rounded-md border-neutral-300 shadow-sm text-sm">
-                    <ul class="mt-1 max-h-48 w-72 overflow-y-auto rounded-md border border-neutral-200 bg-surface text-sm shadow-sm">
-                        @foreach ($this->watcherCandidates as $candidate)
-                            <li wire:key="watcher-candidate-{{ $candidate->id }}">
-                                <button type="button" wire:click="pickWatcher({{ $candidate->id }})" class="block w-full px-3 py-1.5 text-left text-neutral-700 hover:bg-neutral-100">
-                                    {{ $candidate->displayName() }} <span class="text-xs text-neutral-500">{{ $candidate->email }}</span>
-                                </button>
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-                @error('newWatcherId') <p class="-mt-2 mb-4 text-sm text-danger-bolder">{{ $message }}</p> @enderror
-            @endif
-        @endcan
+        @php $canManageWatchers = \Illuminate\Support\Facades\Gate::check('manageWatchers', $news); @endphp
+        <x-watcher-list :watchers="$news->watchers"
+            :can-delete="$canManageWatchers"
+            :can-add="$canManageWatchers"
+            :search="$watcherSearch"
+            :candidates="$canManageWatchers ? $this->watcherCandidates : collect()" />
     @endif
 
     @php $attachments = $news->attachments(); @endphp

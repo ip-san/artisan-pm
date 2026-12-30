@@ -1,13 +1,12 @@
 <?php
 
+use App\Concerns\ManagesWatchers;
 use App\Models\Board;
 use App\Models\Message;
 use App\Models\Project;
-use App\Models\User;
 use App\Services\AttachmentService;
 use App\Services\MessageService;
 use App\Services\ReactionService;
-use App\Services\WatcherService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
@@ -18,6 +17,8 @@ use Livewire\WithPagination;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
+    use ManagesWatchers;
+
     use WithPagination;
 
     private const int REPLIES_PER_PAGE = 25;
@@ -31,10 +32,6 @@ new #[Layout('components.layouts.app')] class extends Component
     public string $replyContent = '';
 
     public ?int $moveToBoardId = null;
-
-    public ?int $newWatcherId = null;
-
-    public string $watcherSearch = '';
 
     /** @var array<int, string> attachment media id => description input value */
     public array $attachmentDescriptions = [];
@@ -106,53 +103,9 @@ new #[Layout('components.layouts.app')] class extends Component
         unset($this->replies);
     }
 
-    public function toggleWatch(): void
+    protected function watchable(): Message
     {
-        $this->authorize('watch', $this->topic);
-
-        app(WatcherService::class)->toggle($this->topic, auth()->user());
-
-        $this->topic->unsetRelation('watchers');
-    }
-
-    /**
-     * @return Collection<int, User>
-     */
-    #[Computed]
-    public function watcherCandidates(): Collection
-    {
-        return app(WatcherService::class)->candidates($this->project->users, $this->topic->watchers->pluck('user_id'), $this->watcherSearch);
-    }
-
-    public function pickWatcher(int $userId): void
-    {
-        $this->newWatcherId = $userId;
-        $this->addWatcher();
-    }
-
-    public function addWatcher(): void
-    {
-        $this->authorize('addWatchers', $this->topic);
-
-        $data = $this->validate([
-            'newWatcherId' => ['required', Rule::exists('members', 'user_id')->where('project_id', $this->project->id)],
-        ]);
-
-        app(WatcherService::class)->add($this->topic, (int) $data['newWatcherId']);
-
-        $this->reset('newWatcherId');
-        $this->topic->unsetRelation('watchers');
-        unset($this->watcherCandidates);
-    }
-
-    public function removeWatcher(int $userId): void
-    {
-        $this->authorize('deleteWatchers', $this->topic);
-
-        app(WatcherService::class)->remove($this->topic, $userId);
-
-        $this->topic->unsetRelation('watchers');
-        unset($this->watcherCandidates);
+        return $this->topic;
     }
 
     /**
@@ -296,36 +249,12 @@ new #[Layout('components.layouts.app')] class extends Component
     </div>
 
     @if (auth()->user()?->can('viewWatchers', $topic) && ($topic->watchers->isNotEmpty() || auth()->user()?->can('addWatchers', $topic)))
-        <h2 class="text-sm font-semibold text-neutral-900 mb-2">{{ __('ウォッチャー (:count)', ['count' => $topic->watchers->count()]) }}</h2>
-        <ul class="mb-3 flex flex-wrap gap-2">
-            @foreach ($topic->watchers as $watcher)
-                <li class="flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-xs text-neutral-700">
-                    {{ $watcher->user->displayName() }}
-                    @can('deleteWatchers', $topic)
-                        <button wire:click="removeWatcher({{ $watcher->user_id }})" class="text-neutral-500 hover:text-danger-bolder" title="{{ __('ウォッチャーから削除') }}">×</button>
-                    @endcan
-                </li>
-            @endforeach
-        </ul>
-
-        @can('addWatchers', $topic)
-            @if ($watcherSearch !== '' || $this->watcherCandidates->isNotEmpty())
-                <div class="mb-4  relative" data-watcher-search>
-                    <input type="text" wire:model.live.debounce.250ms="watcherSearch" placeholder="{{ __('ウォッチャーを追加(名前・メールで検索)...') }}"
-                        class="block w-72 rounded-md border-neutral-300 shadow-sm text-sm">
-                    <ul class="mt-1 max-h-48 w-72 overflow-y-auto rounded-md border border-neutral-200 bg-surface text-sm shadow-sm">
-                        @foreach ($this->watcherCandidates as $candidate)
-                            <li wire:key="watcher-candidate-{{ $candidate->id }}">
-                                <button type="button" wire:click="pickWatcher({{ $candidate->id }})" class="block w-full px-3 py-1.5 text-left text-neutral-700 hover:bg-neutral-100">
-                                    {{ $candidate->displayName() }} <span class="text-xs text-neutral-500">{{ $candidate->email }}</span>
-                                </button>
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-                @error('newWatcherId') <p class="-mt-2 mb-4 text-sm text-danger-bolder">{{ $message }}</p> @enderror
-            @endif
-        @endcan
+        @php $canAddWatchers = \Illuminate\Support\Facades\Gate::check('addWatchers', $topic); @endphp
+        <x-watcher-list :watchers="$topic->watchers"
+            :can-delete="\Illuminate\Support\Facades\Gate::check('deleteWatchers', $topic)"
+            :can-add="$canAddWatchers"
+            :search="$watcherSearch"
+            :candidates="$canAddWatchers ? $this->watcherCandidates : collect()" />
     @endif
 
     @can('manageFlags', $topic)
