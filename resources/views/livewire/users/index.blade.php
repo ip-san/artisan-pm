@@ -11,6 +11,7 @@ use App\Models\Query as SavedQuery;
 use App\Models\User;
 use App\Services\AccountDeletionService;
 use App\Support\Export\CsvWriter;
+use App\Support\Format\DateTimes;
 use App\Support\Query\ColumnSort;
 use App\Support\Query\QueryFilterEngine;
 use App\Support\Query\UserFilterFieldRegistry;
@@ -23,6 +24,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
@@ -234,8 +236,8 @@ new #[Layout('components.layouts.app')] class extends Component
                 default => __('有効'),
             },
             'auth_source_id' => $user->authSource !== null ? 'LDAP: '.$user->authSource->name : '',
-            'created_at' => \App\Support\Format\DateTimes::dateTime($user->created_at) ?? '',
-            'last_login_at' => \App\Support\Format\DateTimes::dateTime($user->last_login_at) ?? '',
+            'created_at' => DateTimes::dateTime($user->created_at) ?? '',
+            'last_login_at' => DateTimes::dateTime($user->last_login_at) ?? '',
             default => '',
         };
     }
@@ -244,7 +246,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * The filtered list as a CSV of the chosen columns (Redmine's users.csv),
      * UTF-8 with a byte-order mark so Excel reads it correctly.
      */
-    public function exportCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportCsv(): StreamedResponse
     {
         $this->authorize('viewAny', User::class);
 

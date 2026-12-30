@@ -2,10 +2,12 @@
 
 use App\Enums\CustomFieldFormat;
 use App\Enums\EnumerationType;
+use App\Enums\UserStatus;
 use App\Enums\VersionStatus;
 use App\Exceptions\StaleIssueUpdateException;
 use App\Models\CustomField;
 use App\Models\Enumeration;
+use App\Models\Group;
 use App\Models\Issue;
 use App\Models\IssueCategory;
 use App\Models\IssueStatus;
@@ -18,6 +20,9 @@ use App\Rules\IssueParentTarget;
 use App\Services\IssueCopier;
 use App\Services\IssueService;
 use App\Services\TimeEntryService;
+use App\Support\Format\DateTimes;
+use App\Support\Format\Hours;
+use App\Support\Issues\IssueSuggestions;
 use App\Support\TimeLog\TimeLogConstraints;
 use App\Services\WorkflowService;
 use App\Support\Attachments\AttachmentValidationRules;
@@ -31,6 +36,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
@@ -109,7 +115,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public string $logTimeComments = '';
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newAttachments = [];
 
     /** @var array<int|string, mixed> custom_field_id => raw input (or array for multi-value) */
@@ -187,7 +193,7 @@ new #[Layout('components.layouts.app')] class extends Component
             // wins. Redmine ships this off; this app has always defaulted to
             // today, so the setting defaults to on here.
             if (Setting::get('default_issue_start_date_to_creation_date', false)) {
-                $this->start_date ??= \App\Support\Format\DateTimes::today()->toDateString();
+                $this->start_date ??= DateTimes::today()->toDateString();
             }
 
             // Matches Redmine's Issue#default_assign and the fixed_version
@@ -284,7 +290,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function parentSuggestions(): \Illuminate\Database\Eloquent\Collection
     {
-        return \App\Support\Issues\IssueSuggestions::search(auth()->user(), $this->parentSearch, $this->project, excludeIssueId: $this->issue?->id);
+        return IssueSuggestions::search(auth()->user(), $this->parentSearch, $this->project, excludeIssueId: $this->issue?->id);
     }
 
     public function pickParent(int $issueId): void
@@ -308,12 +314,12 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * The members who can be picked as watchers of a new issue.
      *
-     * @return Collection<int, \App\Models\User>
+     * @return Collection<int, User>
      */
     #[Computed]
     public function watcherOptions(): Collection
     {
-        return $this->project->users()->where('users.status', \App\Enums\UserStatus::Active->value)->sortedByFormat()->get();
+        return $this->project->users()->where('users.status', UserStatus::Active->value)->sortedByFormat()->get();
     }
 
     #[Computed]
@@ -380,7 +386,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         // An attachment field's file belongs to the source issue, so, as in
         // Redmine, it is not copied.
-        $this->customFieldValues = $source->customFieldFormValues($source->relevantCustomFields()->reject(fn (CustomField $field) => $field->field_format === \App\Enums\CustomFieldFormat::Attachment));
+        $this->customFieldValues = $source->customFieldFormValues($source->relevantCustomFields()->reject(fn (CustomField $field) => $field->field_format === CustomFieldFormat::Attachment));
     }
 
     /**
@@ -397,7 +403,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return null;
         }
 
-        return \App\Support\Format\DateTimes::today()->addDays((int) $offset)->toDateString();
+        return DateTimes::today()->addDays((int) $offset)->toDateString();
     }
 
     /**
@@ -490,7 +496,7 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * The "作成者 / 直前担当者" optgroup, shown only when editing an issue.
      *
-     * @return Collection<int, User|\App\Models\Group>
+     * @return Collection<int, User|Group>
      */
     #[Computed]
     public function involvedPrincipals(): Collection
@@ -501,7 +507,7 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Groups offered as assignees — see AssigneeChoice::groupOptions().
      *
-     * @return Collection<int, \App\Models\Group>
+     * @return Collection<int, Group>
      */
     #[Computed]
     public function assignableGroups(): Collection
@@ -772,7 +778,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public function save(): void
     {
-        $this->estimated_hours = \App\Support\Format\Hours::normalizeInput($this->estimated_hours);
+        $this->estimated_hours = Hours::normalizeInput($this->estimated_hours);
 
         $rules = [
             // Scoped to this project (rather than a bare exists:table,id) so a
@@ -868,7 +874,7 @@ new #[Layout('components.layouts.app')] class extends Component
                     'issue_id' => $this->issue->id,
                     'user_id' => auth()->id(),
                     'hours' => $logTimeHours,
-                    'spent_on' => \App\Support\Format\DateTimes::today()->toDateString(),
+                    'spent_on' => DateTimes::today()->toDateString(),
                     'comments' => $logTimeComments,
                 ], issueClosedAfterSave: IssueStatus::query()->whereKey($data['status_id'])->where('is_closed', true)->exists());
             } catch (ValidationException $exception) {
@@ -967,7 +973,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 'user_id' => auth()->id(),
                 'activity_id' => $logTimeActivityId,
                 'hours' => $logTimeHours,
-                'spent_on' => \App\Support\Format\DateTimes::today()->toDateString(),
+                'spent_on' => DateTimes::today()->toDateString(),
                 'comments' => $logTimeComments,
             ]);
         }

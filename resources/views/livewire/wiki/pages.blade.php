@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
@@ -71,7 +72,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * unique per project, but two can still map to the same file name
      * once sanitized, so those get a (1), (2)… suffix like Redmine's.
      */
-    public function exportZip(string $format): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    public function exportZip(string $format): BinaryFileResponse
     {
         $this->authorize('exportAll', [WikiPage::class, $this->project]);
 

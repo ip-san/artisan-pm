@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ScmCapability;
+use App\Models\Changeset;
 use App\Models\Project;
 use App\Models\Repository;
 use Illuminate\Support\Collection;
@@ -42,7 +43,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * that older path instead. Reads from the already-synced
      * ChangesetFile rows rather than shelling out to the VCS again.
      *
-     * @return Collection<int, array{changeset: \App\Models\Changeset, path: string}>
+     * @return Collection<int, array{changeset: Changeset, path: string}>
      */
     #[Computed]
     public function changesets(): Collection

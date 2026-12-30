@@ -2,6 +2,7 @@
 
 use App\Enums\DashboardArea;
 use App\Enums\QueryType;
+use App\Models\Issue;
 use App\Models\Query as SavedQuery;
 use App\Models\UserDashboardBlock;
 use App\Support\Dashboard\ConfigurableDashboardBlock;
@@ -10,6 +11,7 @@ use App\Support\Dashboard\DashboardBlockRegistry;
 use App\Support\Dashboard\DashboardBlockRow;
 use App\Support\Dashboard\SavedIssueQueryBlock;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -346,7 +348,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * still implements rows() for API/fallback use) since a day grid
      * doesn't fit that shape.
      *
-     * @return array<int, array{date: \Illuminate\Support\Carbon, entries: Collection<int, array{issue: \App\Models\Issue, marker: string}>}>
+     * @return array<int, array{date: Carbon, entries: Collection<int, array{issue: Issue, marker: string}>}>
      */
     #[Computed]
     public function calendarWeek(): array

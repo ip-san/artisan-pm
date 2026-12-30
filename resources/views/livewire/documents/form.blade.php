@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\EnumerationType;
+use App\Events\DocumentAdded;
 use App\Models\CustomField;
 use App\Models\Document;
 use App\Models\Enumeration;
@@ -10,6 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
@@ -27,7 +29,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public string $description = '';
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newAttachments = [];
 
     /** @var array<int|string, mixed> custom_field_id => raw input (or array for multi-value) */
@@ -100,7 +102,7 @@ new #[Layout('components.layouts.app')] class extends Component
         }
 
         if ($isNew) {
-            \App\Events\DocumentAdded::dispatch($document, auth()->user());
+            DocumentAdded::dispatch($document, auth()->user());
         }
 
         $this->redirect(route('documents.show', [$this->project, $document]), navigate: true);

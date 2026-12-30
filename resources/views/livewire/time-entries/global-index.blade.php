@@ -10,6 +10,7 @@ use App\Models\Query as SavedQuery;
 use App\Models\TimeEntry;
 use App\Services\TimeEntryService;
 use App\Support\Export\CsvWriter;
+use App\Support\Query\ListDefaults;
 use App\Support\Query\ListQueryString;
 use App\Support\Query\QueryFilterEngine;
 use App\Support\Query\TimeEntryFilterFieldRegistry;
@@ -165,7 +166,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $this->applySavedQueryFilters($query);
 
-        $this->columns = $query->column_names !== [] ? $query->column_names : ['project_id', ...\App\Support\Query\ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS];
+        $this->columns = $query->column_names !== [] ? $query->column_names : ['project_id', ...ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS];
         $this->groupBy = $query->group_by;
 
         $this->sortKey = null;

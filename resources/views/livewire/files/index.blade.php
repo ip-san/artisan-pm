@@ -1,5 +1,6 @@
 <?php
 
+use App\Events\ProjectFilesAdded;
 use App\Models\Project;
 use App\Models\Version;
 use App\Services\AttachmentService;
@@ -9,6 +10,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 use Spatie\MediaLibrary\MediaCollections\Models\Collections\MediaCollection;
@@ -22,7 +24,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public ?int $version_id = null;
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newFiles = [];
 
     /**
@@ -115,7 +117,7 @@ new #[Layout('components.layouts.app')] class extends Component
             $names[] = $file->getClientOriginalName();
         }
 
-        \App\Events\ProjectFilesAdded::dispatch($this->project, auth()->user(), $names, $target instanceof \App\Models\Version ? $target->name : null);
+        ProjectFilesAdded::dispatch($this->project, auth()->user(), $names, $target instanceof Version ? $target->name : null);
 
         $this->reset('newFiles');
         unset($this->versions);

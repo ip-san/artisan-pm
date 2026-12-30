@@ -3,6 +3,7 @@
 use App\Concerns\SearchesProjects;
 use App\Models\Issue;
 use App\Models\Project;
+use App\Support\Authorization\AuthorizationService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
@@ -24,7 +25,7 @@ new #[Layout('components.layouts.app')] class extends Component
     public function mount(Project $project): void
     {
         $this->authorize('view', $project);
-        abort_unless(app(\App\Support\Authorization\AuthorizationService::class)->can(auth()->user(), 'search_project', $project), 403);
+        abort_unless(app(AuthorizationService::class)->can(auth()->user(), 'search_project', $project), 403);
 
         $this->project = $project;
 

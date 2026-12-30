@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\TimeEntryVisibility;
 use App\Enums\UserStatus;
 use App\Models\Issue;
 use App\Models\IssueStatus;
@@ -8,6 +9,7 @@ use App\Models\News;
 use App\Models\Project;
 use App\Models\TimeEntry;
 use App\Models\Tracker;
+use App\Support\Authorization\AuthorizationService;
 use App\Support\Issues\SubprojectScope;
 use App\Support\Auth\RequiresPasswordConfirmation;
 use Illuminate\Support\Collection;
@@ -53,7 +55,7 @@ new #[Layout('components.layouts.app')] class extends Component
     public function canViewAllTimeEntries(): bool
     {
         return Gate::allows('viewAny', [TimeEntry::class, $this->project])
-            && app(\App\Support\Authorization\AuthorizationService::class)->timeEntryVisibilityFor(auth()->user(), $this->project) === \App\Enums\TimeEntryVisibility::All;
+            && app(AuthorizationService::class)->timeEntryVisibilityFor(auth()->user(), $this->project) === TimeEntryVisibility::All;
     }
 
     /**

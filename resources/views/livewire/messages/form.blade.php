@@ -1,11 +1,13 @@
 <?php
 
+use App\Events\MessagePosted;
 use App\Models\Board;
 use App\Models\Message;
 use App\Models\Project;
 use App\Support\Attachments\AttachmentValidationRules;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
@@ -33,7 +35,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public bool $is_locked = false;
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newAttachments = [];
 
     public function mount(Project $project, Board $board, ?Message $message = null): void
@@ -96,7 +98,7 @@ new #[Layout('components.layouts.app')] class extends Component
         }
 
         if ($message->wasRecentlyCreated) {
-            \App\Events\MessagePosted::dispatch($message);
+            MessagePosted::dispatch($message);
         }
 
         $this->redirect(route('messages.show', [$this->project, $this->board, $topic]), navigate: true);

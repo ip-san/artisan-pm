@@ -6,6 +6,8 @@ use App\Models\TimeEntry;
 use App\Models\User;
 use App\Services\TimeEntryService;
 use App\Support\Authorization\AuthorizationService;
+use App\Support\Format\DateTimes;
+use App\Support\Format\Hours;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -68,7 +70,7 @@ new #[Layout('components.layouts.app')] class extends Component
             }
             $this->user_id = auth()->id();
             $this->activity_id = $project->defaultActivityId(auth()->user());
-            $this->spent_on = \App\Support\Format\DateTimes::today()->toDateString();
+            $this->spent_on = DateTimes::today()->toDateString();
         }
     }
 
@@ -214,7 +216,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // "no move" would silently save elsewhere, so refuse it outright.
         abort_if($this->project_id !== null && $this->project_id !== $target->id, 403);
 
-        $this->hours = \App\Support\Format\Hours::normalizeInput($this->hours);
+        $this->hours = Hours::normalizeInput($this->hours);
 
         $rules = [
             // Redmine's TimeEntry#safe_attributes=: the issue must be one the

@@ -1,8 +1,10 @@
 <?php
 
 use App\Concerns\BrowsesActivity;
+use App\Enums\UserStatus;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Activity\ActivityEntry;
 use App\Support\Issues\SubprojectScope;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -51,7 +53,7 @@ new #[Layout('components.layouts.app')] class extends Component
             $options[auth()->id()] = __('<< 自分 >>');
         }
 
-        return $options + User::nameOptions($this->project->users()->where('status', \App\Enums\UserStatus::Active)->get());
+        return $options + User::nameOptions($this->project->users()->where('status', UserStatus::Active)->get());
     }
 
     /**
@@ -78,7 +80,7 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @return Collection<int, \App\Support\Activity\ActivityEntry>
+     * @return Collection<int, ActivityEntry>
      */
     #[Computed]
     public function entries(): Collection

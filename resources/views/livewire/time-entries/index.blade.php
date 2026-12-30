@@ -5,13 +5,16 @@ use App\Concerns\ListsTimeEntries;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\SelectsPageSize;
 use App\Concerns\ReordersColumns;
+use App\CustomFields\Formats\AttachmentFormat;
 use App\Enums\QueryType;
+use App\Models\CustomField;
 use App\Models\Project;
 use App\Models\Query as SavedQuery;
 use App\Models\TimeEntry;
 use App\Services\TimeEntryService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Format\Hours;
 use App\Support\Query\ListDefaults;
 use App\Support\Query\ListQueryString;
 use App\Support\Query\QueryFilterEngine;
@@ -28,6 +31,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
@@ -134,7 +138,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     protected function hoursCell(TimeEntry $entry): string
     {
-        return \App\Support\Format\Hours::format($entry->hours, false);
+        return Hours::format($entry->hours, false);
     }
 
     public function applyFilters(): void
@@ -297,7 +301,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * The context menu's custom field submenus (Redmine's
      * context_menus/time_entries `@options_by_custom_field`).
      *
-     * @return Collection<int, array{field: \App\Models\CustomField, options: array<string, string>}>
+     * @return Collection<int, array{field: CustomField, options: array<string, string>}>
      */
     #[Computed]
     public function contextMenuCustomFields(): Collection
@@ -331,13 +335,13 @@ new #[Layout('components.layouts.app')] class extends Component
      * The custom fields the bulk edit can set: single-value ones the viewer may
      * see and edit in the project the entries land in.
      *
-     * @return Collection<int, \App\Models\CustomField>
+     * @return Collection<int, CustomField>
      */
     #[Computed]
     public function bulkCustomFields(): Collection
     {
         return (new TimeEntry)->forceFill(['project_id' => $this->bulkTargetProject->id])->relevantCustomFields()
-            ->filter(fn (\App\Models\CustomField $field) => ! $field->multiple && ! $field->format() instanceof \App\CustomFields\Formats\AttachmentFormat && $field->editableBy(auth()->user()))
+            ->filter(fn (CustomField $field) => ! $field->multiple && ! $field->format() instanceof AttachmentFormat && $field->editableBy(auth()->user()))
             ->values();
     }
 
@@ -363,7 +367,7 @@ new #[Layout('components.layouts.app')] class extends Component
             $this->authorize('create', [TimeEntry::class, $target]);
         }
 
-        $this->bulkHours = \App\Support\Format\Hours::normalizeInput($this->bulkHours);
+        $this->bulkHours = Hours::normalizeInput($this->bulkHours);
 
         $data = $this->validate([
             'bulkActivityId' => ['nullable', Rule::in($target->activities(includeInactive: true)->pluck('id')->all())],
@@ -381,7 +385,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // Only the fields given a value are validated and set.
         $customFieldInput = collect($this->bulkCustomFieldValues)->filter(fn ($value) => filled($value))->only($this->bulkCustomFields->pluck('id')->all())->all();
         // A user or version field is checked against the target project's values.
-        $customFieldRules = collect(\App\Models\CustomField::formValidationRules($this->bulkCustomFields->whereIn('id', array_keys($customFieldInput)), project: $this->bulkTargetProject))
+        $customFieldRules = collect(CustomField::formValidationRules($this->bulkCustomFields->whereIn('id', array_keys($customFieldInput)), project: $this->bulkTargetProject))
             ->mapWithKeys(fn ($rules, $key) => [str_replace('customFieldValues.', 'bulkCustomFieldValues.', $key) => $rules])->all();
         if ($customFieldRules !== []) {
             $this->validate($customFieldRules);
@@ -484,7 +488,7 @@ new #[Layout('components.layouts.app')] class extends Component
         ]);
     }
 
-    public function exportCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportCsv(): StreamedResponse
     {
         $this->authorize('viewAny', [TimeEntry::class, $this->project]);
 

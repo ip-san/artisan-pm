@@ -19,6 +19,7 @@ use App\Rules\IssueRelationTarget;
 use App\Services\IssueJournalizer;
 use App\Services\IssueService;
 use App\Services\ReactionService;
+use App\Support\Issues\IssueSuggestions;
 use App\Support\Issues\RelatedIssueColumns;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Preferences\UserPreferences;
@@ -212,7 +213,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function relatedSuggestions(): \Illuminate\Database\Eloquent\Collection
     {
-        return \App\Support\Issues\IssueSuggestions::search(auth()->user(), $this->relatedSearch, $this->issue->project, allowOtherProjects: true, excludeIssueId: $this->issue->id);
+        return IssueSuggestions::search(auth()->user(), $this->relatedSearch, $this->issue->project, allowOtherProjects: true, excludeIssueId: $this->issue->id);
     }
 
     public function pickRelated(int $issueId): void

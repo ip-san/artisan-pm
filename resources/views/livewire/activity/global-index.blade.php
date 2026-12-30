@@ -1,8 +1,10 @@
 <?php
 
 use App\Concerns\BrowsesActivity;
+use App\Enums\UserStatus;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Activity\ActivityEntry;
 use App\Support\Activity\CrossProjectEntries;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -46,7 +48,7 @@ new #[Layout('components.layouts.app')] class extends Component
         }
 
         $users = User::query()
-            ->where('status', \App\Enums\UserStatus::Active)
+            ->where('status', UserStatus::Active)
             ->whereHas('memberships', fn ($q) => $q->whereIn('project_id', $this->visibleProjects->pluck('id')))
             ->get();
 
@@ -72,7 +74,7 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @return Collection<int, \App\Support\Activity\ActivityEntry>
+     * @return Collection<int, ActivityEntry>
      */
     #[Computed]
     public function entries(): Collection

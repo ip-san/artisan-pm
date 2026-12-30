@@ -4,12 +4,16 @@ use App\Concerns\SelectsPageSize;
 use App\Concerns\InteractsWithQueryFilters;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\ReordersColumns;
+use App\CustomFields\Formats\AttachmentFormat;
+use App\CustomFields\Formats\ProjectScopedFormat;
+use App\Enums\CustomFieldFormat;
 use App\Enums\EnumerationType;
 use App\Enums\FilterOperator;
 use App\Enums\IssueTimeEntryDisposition;
 use App\Enums\QueryType;
 use App\Models\CustomField;
 use App\Models\Enumeration;
+use App\Models\Group;
 use App\Models\Issue;
 use App\Models\IssueRelation;
 use App\Models\IssueCategory;
@@ -25,7 +29,9 @@ use App\Services\IssueService;
 use App\Services\WorkflowService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Format\DateTimes;
 use App\Support\Issues\VisibleJournals;
+use App\Support\Pagination\PageSize;
 use App\Support\Query\ColumnSort;
 use App\Support\Query\FilterableField;
 use App\Support\Query\IssueFilterFieldRegistry;
@@ -43,10 +49,13 @@ use App\Support\Query\SqlDialect;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -54,6 +63,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The issue list — Redmine's IssuesController#index, of one project (with
@@ -478,7 +488,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function issues(): LengthAwarePaginator
     {
-        return $this->filteredIssuesQuery()->paginate($this->pageSize((int) Setting::get('default_issues_per_page', \App\Support\Pagination\PageSize::defaultSize())));
+        return $this->filteredIssuesQuery()->paginate($this->pageSize((int) Setting::get('default_issues_per_page', PageSize::defaultSize())));
     }
 
     /**
@@ -513,8 +523,8 @@ new #[Layout('components.layouts.app')] class extends Component
     private function groupKeyValue(Issue $issue, string $key): string
     {
         return match ($key) {
-            'updated_at' => \App\Support\Format\DateTimes::dateOf($issue->updated_at) ?? '',
-            'closed_on' => \App\Support\Format\DateTimes::dateOf($issue->closed_on) ?? '',
+            'updated_at' => DateTimes::dateOf($issue->updated_at) ?? '',
+            'closed_on' => DateTimes::dateOf($issue->closed_on) ?? '',
             default => $this->columnValue($issue, $key),
         };
     }
@@ -579,7 +589,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return "{$table}{$column}";
         };
         $groupNames = $column === 'assigned_to_id'
-            ? \App\Models\Group::query()->whereIn('id', $this->filteredIssuesQuery()->reorder()->whereNotNull('assigned_to_group_id')->select('assigned_to_group_id'))->pluck('name', 'id')
+            ? Group::query()->whereIn('id', $this->filteredIssuesQuery()->reorder()->whereNotNull('assigned_to_group_id')->select('assigned_to_group_id'))->pluck('name', 'id')
             : collect();
         $resolveLabel = function (mixed $rawKey) use ($nullLabel, $options, $groupNames, $column, $dateColumns): string {
             if ($rawKey === null || $rawKey === '') {
@@ -597,7 +607,7 @@ new #[Layout('components.layouts.app')] class extends Component
             }
 
             if (in_array($column, $dateColumns, true)) {
-                return \App\Support\Format\DateTimes::date((string) $rawKey) ?? (string) $rawKey;
+                return DateTimes::date((string) $rawKey) ?? (string) $rawKey;
             }
 
             $groupId = AssigneeChoice::decode((string) $rawKey)['assigned_to_group_id'];
@@ -661,7 +671,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // LEFT JOIN: issues with no value for this field must still appear
         // in the '' group, which a post-join where() would silently drop.
         $issueMorphClass = (new Issue)->getMorphClass();
-        $joinValueForField = function (\Illuminate\Database\Query\JoinClause $join) use ($field, $issueMorphClass): void {
+        $joinValueForField = function (JoinClause $join) use ($field, $issueMorphClass): void {
             $join->on('custom_field_values.customized_id', '=', 'issues.id')
                 ->where('custom_field_values.customized_type', $issueMorphClass)
                 ->where('custom_field_values.custom_field_id', $field->id);
@@ -724,7 +734,7 @@ new #[Layout('components.layouts.app')] class extends Component
             }
 
             $sums[$field->id] = $query
-                ->join('custom_field_values as total_values', function (\Illuminate\Database\Query\JoinClause $join) use ($field, $issueMorphClass): void {
+                ->join('custom_field_values as total_values', function (JoinClause $join) use ($field, $issueMorphClass): void {
                     $join->on('total_values.customized_id', '=', 'issues.id')
                         ->where('total_values.customized_type', $issueMorphClass)
                         ->where('total_values.custom_field_id', $field->id);
@@ -764,7 +774,7 @@ new #[Layout('components.layouts.app')] class extends Component
     public function totalChoices(): array
     {
         $numeric = $this->projectIssueCustomFields
-            ->filter(fn (CustomField $field) => in_array($field->field_format, [\App\Enums\CustomFieldFormat::Int, \App\Enums\CustomFieldFormat::Float], true))
+            ->filter(fn (CustomField $field) => in_array($field->field_format, [CustomFieldFormat::Int, CustomFieldFormat::Float], true))
             ->mapWithKeys(fn (CustomField $field) => ["cf_{$field->id}" => $field->name])
             ->all();
 
@@ -847,7 +857,7 @@ new #[Layout('components.layouts.app')] class extends Component
             ->map(fn (string $key) => (int) substr($key, 3));
 
         return $this->projectIssueCustomFields
-            ->filter(fn (CustomField $field) => $fieldIds->contains($field->id) && in_array($field->field_format, [\App\Enums\CustomFieldFormat::Int, \App\Enums\CustomFieldFormat::Float], true))
+            ->filter(fn (CustomField $field) => $fieldIds->contains($field->id) && in_array($field->field_format, [CustomFieldFormat::Int, CustomFieldFormat::Float], true))
             ->keyBy('id');
     }
 
@@ -1164,9 +1174,9 @@ new #[Layout('components.layouts.app')] class extends Component
             'assigned_to_id' => $issue->assigneeName() ?? __('未割当'),
             'author_id' => $issue->author->displayName(),
             'fixed_version_id' => $issue->fixedVersion?->name ?? __('なし'),
-            'start_date' => \App\Support\Format\DateTimes::date($issue->start_date) ?? '',
-            'due_date' => \App\Support\Format\DateTimes::date($issue->due_date) ?? '',
-            'created_at' => \App\Support\Format\DateTimes::dateOf($issue->created_at) ?? '',
+            'start_date' => DateTimes::date($issue->start_date) ?? '',
+            'due_date' => DateTimes::date($issue->due_date) ?? '',
+            'created_at' => DateTimes::dateOf($issue->created_at) ?? '',
             'done_ratio' => "{$issue->done_ratio}%",
             // Relations join with ", " (Redmine's own IssueRelation#to_s
             // list separator); attachments/watchers join with "\n" (one
@@ -1188,8 +1198,8 @@ new #[Layout('components.layouts.app')] class extends Component
             // Redmine's QueryAssociationColumn#value_object: blank unless
             // the parent both exists and is visible to the viewer.
             'parent_subject' => $issue->relationLoaded('parent') ? ($issue->parent?->subject ?? '') : ($issue->parent()->visible(auth()->user())->first()?->subject ?? ''),
-            'updated_at' => \App\Support\Format\DateTimes::dateTime($issue->updated_at) ?? '',
-            'closed_on' => \App\Support\Format\DateTimes::dateTime($issue->closed_on) ?? '',
+            'updated_at' => DateTimes::dateTime($issue->updated_at) ?? '',
+            'closed_on' => DateTimes::dateTime($issue->closed_on) ?? '',
             'last_updated_by' => (string) $issue->getRelationValue('lastJournal')?->user?->name,
             'is_private' => $issue->is_private ? __('はい') : __('いいえ'),
             'description' => (string) $issue->description,
@@ -1203,7 +1213,7 @@ new #[Layout('components.layouts.app')] class extends Component
         };
     }
 
-    public function exportCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportCsv(): StreamedResponse
     {
         if ($this->project !== null) {
             $this->authorize('viewAny', [Issue::class, $this->project]);
@@ -1264,7 +1274,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * as the other PDFs, returned through streamDownload() because a binary
      * Response from a Livewire action would break its serialization.
      */
-    public function exportPdf(): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function exportPdf(): StreamedResponse
     {
         if ($this->project !== null) {
             $this->authorize('viewAny', [Issue::class, $this->project]);
@@ -1283,7 +1293,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 'id' => $issue->id,
                 'cells' => array_map(fn ($key) => $this->columnValue($issue, $key), $columns),
                 'blocks' => collect($blockColumns)
-                    ->mapWithKeys(fn ($key) => [$this->availableColumns[$key] => \Illuminate\Support\Str::limit($this->columnValue($issue, $key), 600)])
+                    ->mapWithKeys(fn ($key) => [$this->availableColumns[$key] => Str::limit($this->columnValue($issue, $key), 600)])
                     ->filter(fn ($value) => filled($value))
                     ->all(),
             ]),
@@ -1346,8 +1356,8 @@ new #[Layout('components.layouts.app')] class extends Component
      * The candidates common to every bulk project, in the first project's
      * order (Redmine's `.reduce(:&)`).
      *
-     * @param  \Closure(Project): Collection<int, \Illuminate\Database\Eloquent\Model>  $candidatesIn
-     * @return Collection<int, \Illuminate\Database\Eloquent\Model>
+     * @param  \Closure(Project): Collection<int, Model>  $candidatesIn
+     * @return Collection<int, Model>
      */
     private function commonToBulkProjects(\Closure $candidatesIn): Collection
     {
@@ -1474,7 +1484,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $common = $perIssue->map(fn (Collection $fields) => $fields->keys())->reduce(fn (?Collection $carry, Collection $ids) => $carry === null ? $ids : $carry->intersect($ids));
 
         return $perIssue->first()->only($common->all())
-            ->filter(fn (CustomField $field) => ! $field->multiple && ! $field->format() instanceof \App\CustomFields\Formats\AttachmentFormat && $field->editableBy(auth()->user()))
+            ->filter(fn (CustomField $field) => ! $field->multiple && ! $field->format() instanceof AttachmentFormat && $field->editableBy(auth()->user()))
             ->values();
     }
 
@@ -1527,7 +1537,7 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Groups the bulk edit and context menu offer as assignees.
      *
-     * @return Collection<int, \App\Models\Group>
+     * @return Collection<int, Group>
      */
     #[Computed]
     public function assignableGroups(): Collection
@@ -1609,7 +1619,7 @@ new #[Layout('components.layouts.app')] class extends Component
         // A user or version value must be one every selected issue's
         // project offers.
         foreach ($this->bulkCustomFields->whereIn('id', array_keys($customFieldInput)) as $field) {
-            if ($field->format() instanceof \App\CustomFields\Formats\ProjectScopedFormat) {
+            if ($field->format() instanceof ProjectScopedFormat) {
                 $customFieldRules["bulkCustomFieldValues.{$field->id}"] = ['nullable', Rule::in(array_keys($this->bulkScopedOptions($field)))];
             }
         }

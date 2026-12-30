@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\CustomizableType;
+use App\Models\User;
 use App\Support\Attachments\AttachmentValidationRules;
 use App\Enums\EnumerationType;
 use App\Enums\MailNotificationOption;
@@ -13,9 +15,13 @@ use App\Models\Project;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Support\Attachments\AttachmentArchive;
+use App\Support\Auth\SelfRegistration;
 use App\Support\Avatar\UserAvatar;
+use App\Support\Format\DateTimes;
 use App\Support\Format\Hours;
 use App\Support\Issues\SubprojectScope;
+use App\Support\Locale\SupportedLocales;
+use App\Support\Locale\TimeZones;
 use App\Support\Mail\PublicUrl;
 use App\Support\Pagination\PageSize;
 use App\Support\Preferences\UserPreferences;
@@ -58,7 +64,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $native = IssueColumns::native();
 
         $customFields = CustomField::query()
-            ->where('customized_type', \App\Enums\CustomizableType::Issue)
+            ->where('customized_type', CustomizableType::Issue)
             ->orderBy('position')
             ->pluck('name', 'id')
             ->mapWithKeys(fn (string $name, int $id) => ["cf_{$id}" => $name])
@@ -398,7 +404,7 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $this->authorize('manage', Setting::class);
 
-        $this->self_registration = \App\Support\Auth\SelfRegistration::mode();
+        $this->self_registration = SelfRegistration::mode();
         $this->user_format = (string) Setting::get('user_format', 'firstname_lastname');
         $this->show_custom_fields_on_registration = (bool) Setting::get('show_custom_fields_on_registration', true);
         $this->unsubscribe = Setting::get('unsubscribe', true);
@@ -417,11 +423,11 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->login_required = Setting::get('login_required', true);
         $this->twofa = Setting::get('twofa', '1');
         $this->app_title = Setting::get('app_title', config('app.name'));
-        $this->default_language = \App\Support\Locale\SupportedLocales::default();
+        $this->default_language = SupportedLocales::default();
         $this->force_default_language_for_anonymous = (bool) Setting::get('force_default_language_for_anonymous', false);
         $this->force_default_language_for_loggedin = (bool) Setting::get('force_default_language_for_loggedin', false);
         $this->welcome_text = Setting::get('welcome_text', '');
-        $this->default_issues_per_page = Setting::get('default_issues_per_page', \App\Support\Pagination\PageSize::defaultSize());
+        $this->default_issues_per_page = Setting::get('default_issues_per_page', PageSize::defaultSize());
         $this->activity_days_default = Setting::get('activity_days_default', 10);
         $this->feeds_limit = Setting::get('feeds_limit', 15);
         $this->webhooks_enabled = (bool) Setting::get('webhooks_enabled', false);
@@ -434,12 +440,12 @@ new #[Layout('components.layouts.app')] class extends Component
         $this->display_subprojects_issues = SubprojectScope::enabled();
         $this->default_issue_query = filled(Setting::get('default_issue_query')) ? (int) Setting::get('default_issue_query') : null;
         $this->default_users_hide_mail = (bool) Setting::get('default_users_hide_mail', true);
-        $this->default_users_time_zone = \App\Support\Locale\TimeZones::isSupported(Setting::get('default_users_time_zone')) ? Setting::get('default_users_time_zone') : '';
+        $this->default_users_time_zone = TimeZones::isSupported(Setting::get('default_users_time_zone')) ? Setting::get('default_users_time_zone') : '';
         $this->default_users_auto_watch_on = UserPreferences::defaults()['auto_watch_on'];
         $this->timespan_format = Hours::timespanFormat();
         $this->ui_theme = UserPreferences::siteTheme();
-        $this->date_format = array_key_exists((string) Setting::get('date_format', ''), \App\Support\Format\DateTimes::DATE_FORMATS) ? Setting::get('date_format') : '';
-        $this->time_format = array_key_exists((string) Setting::get('time_format', ''), \App\Support\Format\DateTimes::TIME_FORMATS) ? Setting::get('time_format') : '';
+        $this->date_format = array_key_exists((string) Setting::get('date_format', ''), DateTimes::DATE_FORMATS) ? Setting::get('date_format') : '';
+        $this->time_format = array_key_exists((string) Setting::get('time_format', ''), DateTimes::TIME_FORMATS) ? Setting::get('time_format') : '';
         $this->issue_list_default_totals = ListDefaults::issueTotals();
         $this->time_entry_list_default_columns = ListDefaults::timeEntryColumns();
         $this->time_entry_list_show_total = ListDefaults::timeEntriesShowHoursTotal();
@@ -614,7 +620,7 @@ new #[Layout('components.layouts.app')] class extends Component
         $data = $this->validate([
             ...$ruleChangeRules,
             'app_title' => ['required', 'string', 'max:255'],
-            'default_language' => ['required', Rule::in(array_keys(\App\Support\Locale\SupportedLocales::all()))],
+            'default_language' => ['required', Rule::in(array_keys(SupportedLocales::all()))],
             'force_default_language_for_anonymous' => ['boolean'],
             'force_default_language_for_loggedin' => ['boolean'],
             'welcome_text' => ['nullable', 'string', 'max:5000'],
@@ -636,8 +642,8 @@ new #[Layout('components.layouts.app')] class extends Component
             'default_users_auto_watch_on.*' => [Rule::in(array_keys(UserPreferences::AUTO_WATCH_ON))],
             'timespan_format' => ['required', Rule::in(array_keys(Hours::FORMATS))],
             'ui_theme' => ['required', Rule::in(UserPreferences::THEMES)],
-            'date_format' => ['nullable', Rule::in(array_keys(\App\Support\Format\DateTimes::DATE_FORMATS))],
-            'time_format' => ['nullable', Rule::in(array_keys(\App\Support\Format\DateTimes::TIME_FORMATS))],
+            'date_format' => ['nullable', Rule::in(array_keys(DateTimes::DATE_FORMATS))],
+            'time_format' => ['nullable', Rule::in(array_keys(DateTimes::TIME_FORMATS))],
             'issue_list_default_totals' => ['array'],
             'issue_list_default_totals.*' => [Rule::in(array_keys(ListDefaults::issueTotalLabels()))],
             'time_entry_list_default_columns' => ['array', 'min:1'],
@@ -719,7 +725,7 @@ new #[Layout('components.layouts.app')] class extends Component
             'issue_list_default_columns.*' => [Rule::in(array_keys(self::issueListColumns()))],
             'start_of_week' => ['required', Rule::in([0, 1, 6])],
             'self_registration' => ['required', 'in:disabled,manual,email,automatic'],
-            'user_format' => ['required', Rule::in(\App\Models\User::USER_FORMATS)],
+            'user_format' => ['required', Rule::in(User::USER_FORMATS)],
             'show_custom_fields_on_registration' => ['boolean'],
             'unsubscribe' => ['boolean'],
             'session_timeout' => ['required', Rule::in([0, 60, 120, 240, 480, 720, 1440, 2880])],

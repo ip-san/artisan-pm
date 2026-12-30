@@ -5,6 +5,7 @@ use App\Models\Project;
 use App\Services\NewsService;
 use App\Support\Attachments\AttachmentValidationRules;
 use Livewire\Attributes\Layout;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
@@ -22,7 +23,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
     public string $description = '';
 
-    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    /** @var array<int, TemporaryUploadedFile> */
     public array $newAttachments = [];
 
     public function mount(Project $project, ?News $news = null): void

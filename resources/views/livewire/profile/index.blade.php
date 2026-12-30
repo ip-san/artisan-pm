@@ -5,6 +5,7 @@ use App\Rules\AllowedEmailDomain;
 use App\Rules\UniqueUserValueIgnoringCase;
 use App\Services\AccountDeletionService;
 use App\Support\Auth\RequiresPasswordConfirmation;
+use App\Support\Locale\SupportedLocales;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -257,7 +258,7 @@ new #[Layout('components.layouts.app')] class extends Component
             'notified_project_ids' => ['array'],
             'notified_project_ids.*' => [Rule::in($this->notifiableProjects->pluck('id')->map(fn ($id) => (string) $id)->all())],
             'no_self_notified' => ['boolean'],
-            'language' => ['nullable', Rule::in(array_keys(\App\Support\Locale\SupportedLocales::all()))],
+            'language' => ['nullable', Rule::in(array_keys(SupportedLocales::all()))],
         ]);
         $data = User::normalizeNameInput($data);
         $data['language'] = ($data['language'] ?? '') !== '' ? $data['language'] : null;

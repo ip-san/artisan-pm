@@ -5,6 +5,7 @@ use App\Enums\ProjectModuleKey;
 use App\Models\CustomField;
 use App\Enums\QueryType;
 use App\Enums\QueryVisibility;
+use App\Models\Group;
 use App\Models\Project;
 use App\Models\Query;
 use App\Models\Setting;
@@ -12,6 +13,7 @@ use App\Models\Tracker;
 use App\Models\User;
 use App\Models\Version;
 use App\Services\ProjectService;
+use App\Support\Authorization\AuthorizationService;
 use App\Support\Issues\AssigneeChoice;
 use App\Enums\VersionStatus;
 use Illuminate\Support\Collection;
@@ -148,7 +150,7 @@ new #[Layout('components.layouts.app')] class extends Component
         return $user !== null && ! $user->is_admin
             && $this->project?->inherit_members === true
             && $parent !== null
-            && app(\App\Support\Authorization\AuthorizationService::class)->isMemberOf($user, $parent);
+            && app(AuthorizationService::class)->isMemberOf($user, $parent);
     }
 
     /**
@@ -273,7 +275,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * Groups offered as the default assignee: the assignable groups while
      * group assignment is on, plus the current default group.
      *
-     * @return Collection<int, \App\Models\Group>
+     * @return Collection<int, Group>
      */
     #[Computed]
     public function defaultAssigneeGroupOptions(): Collection

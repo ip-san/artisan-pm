@@ -1,8 +1,10 @@
 <?php
 
 use App\Enums\ScmCapability;
+use App\Models\Changeset;
 use App\Models\Project;
 use App\Models\Repository;
+use App\Support\Format\DateTimes;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -40,7 +42,7 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @return EloquentCollection<int, \App\Models\Changeset>
+     * @return EloquentCollection<int, Changeset>
      */
     #[Computed]
     public function changesets(): EloquentCollection
@@ -71,7 +73,7 @@ new #[Layout('components.layouts.app')] class extends Component
     public function commitsByMonth(): Collection
     {
         return $this->changesets
-            ->groupBy(fn ($changeset) => \App\Support\Format\DateTimes::local($changeset->committed_on)->format('Y-m'))
+            ->groupBy(fn ($changeset) => DateTimes::local($changeset->committed_on)->format('Y-m'))
             ->map(fn (EloquentCollection $group) => $group->count())
             ->sortKeys();
     }

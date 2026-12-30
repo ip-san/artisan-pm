@@ -3,6 +3,7 @@
 use App\Models\Document;
 use App\Models\Project;
 use App\Support\Attachments\AttachmentUploader;
+use App\Support\Format\DateTimes;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -40,7 +41,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         return match ($this->sortBy) {
             'date' => $documents->sortByDesc('updated_at')
-                ->groupBy(fn (Document $document) => \App\Support\Format\DateTimes::local($document->updated_at)->toDateString())
+                ->groupBy(fn (Document $document) => DateTimes::local($document->updated_at)->toDateString())
                 ->sortKeysDesc(),
             'title' => $documents->sortBy('title', SORT_NATURAL | SORT_FLAG_CASE)
                 ->groupBy(fn (Document $document) => mb_strtoupper(mb_substr($document->title, 0, 1)))

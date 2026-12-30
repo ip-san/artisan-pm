@@ -4,14 +4,17 @@ use App\Concerns\InteractsWithQueryFilters;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\ReordersColumns;
 use App\Concerns\SelectsPageSize;
+use App\Enums\ProjectStatus;
 use App\Enums\QueryType;
 use App\Models\CustomField;
+use App\Models\CustomFieldValue;
 use App\Models\Project;
 use App\Models\Query as SavedQuery;
 use App\Models\Setting;
 use App\Support\Activity\ProjectLastActivity;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
+use App\Support\Format\DateTimes;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Query\ColumnSort;
 use App\Support\Query\DefaultProjectQuery;
@@ -289,10 +292,10 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Project>  $query
-     * @return \Illuminate\Database\Eloquent\Builder<Project>
+     * @param  Builder<Project>  $query
+     * @return Builder<Project>
      */
-    private function applySort(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    private function applySort(Builder $query): Builder
     {
         return ProjectFilterFieldRegistry::applySort($query, $this->sortKey, $this->sortDirection, auth()->user());
     }
@@ -358,7 +361,7 @@ new #[Layout('components.layouts.app')] class extends Component
         if (str_starts_with($key, 'cf_')) {
             return $project->customFieldValues
                 ->where('custom_field_id', (int) substr($key, 3))
-                ->map(fn (\App\Models\CustomFieldValue $value) => (string) $value->displayValue())
+                ->map(fn (CustomFieldValue $value) => (string) $value->displayValue())
                 ->filter(fn (string $value) => $value !== '')
                 ->join(', ');
         }
@@ -368,17 +371,17 @@ new #[Layout('components.layouts.app')] class extends Component
             'identifier' => $project->identifier,
             'description' => Str::limit((string) $project->description, 255),
             'status' => match ($project->status) {
-                \App\Enums\ProjectStatus::Closed => __('クローズ'),
-                \App\Enums\ProjectStatus::Archived => __('アーカイブ済み'),
+                ProjectStatus::Closed => __('クローズ'),
+                ProjectStatus::Archived => __('アーカイブ済み'),
                 default => __('アクティブ'),
             },
             'homepage' => (string) $project->homepage,
             // A parent the viewer cannot see stays unnamed.
             'parent_id' => $project->parent !== null && $this->visibleProjectIds->contains($project->parent_id) ? $project->parent->name : '',
             'is_public' => $project->is_public ? __('はい') : __('いいえ'),
-            'created_at' => \App\Support\Format\DateTimes::dateTime($project->created_at) ?? '',
-            'updated_at' => \App\Support\Format\DateTimes::dateTime($project->updated_at) ?? '',
-            'last_activity_date' => \App\Support\Format\DateTimes::date(($lastActivityDates ?? $this->lastActivityDates)->get($project->id)) ?? '',
+            'created_at' => DateTimes::dateTime($project->created_at) ?? '',
+            'updated_at' => DateTimes::dateTime($project->updated_at) ?? '',
+            'last_activity_date' => DateTimes::date(($lastActivityDates ?? $this->lastActivityDates)->get($project->id)) ?? '',
             default => '',
         };
     }
