@@ -131,17 +131,6 @@ new #[Layout('components.layouts.app')] class extends Component
         return $this->allLines->count() > $this->lines->count();
     }
 
-    /**
-     * The issue rows drawn.
-     *
-     * @return Collection<int, GanttRow>
-     */
-    #[Computed]
-    public function rows(): Collection
-    {
-        return $this->lines->where('kind', 'issue')->pluck('row')->values();
-    }
-
     public function applyFilters(): void
     {
         unset($this->allLines, $this->lines, $this->rows, $this->versions, $this->chart, $this->relationLines, $this->selectedColumnTexts);
@@ -182,14 +171,7 @@ new #[Layout('components.layouts.app')] class extends Component
     <div class="mb-6 flex items-center justify-between">
         <h1 class="text-xl font-semibold text-neutral-900">{{ __('ガントチャート(全プロジェクト)') }}</h1>
         @unless ($this->chart->isEmpty())
-            <div class="flex gap-2">
-                <button wire:click="exportPdf" class="btn btn-secondary">
-                    PDF
-                </button>
-                <button wire:click="exportPng" class="btn btn-secondary">
-                    PNG
-                </button>
-            </div>
+            <x-gantt.export-buttons />
         @endunless
     </div>
 

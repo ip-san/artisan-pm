@@ -238,6 +238,17 @@ trait DrawsGanttChart
     }
 
     /**
+     * The issue rows drawn.
+     *
+     * @return Collection<int, GanttRow>
+     */
+    #[Computed]
+    public function rows(): Collection
+    {
+        return $this->lines->where('kind', 'issue')->pluck('row')->values();
+    }
+
+    /**
      * The milestones drawn.
      *
      * @return Collection<int, Version>

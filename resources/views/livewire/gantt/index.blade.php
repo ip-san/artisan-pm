@@ -159,17 +159,6 @@ new #[Layout('components.layouts.app')] class extends Component
             ->map(fn (Version $version) => ['kind' => 'version', 'depth' => 0, 'project' => $this->project, 'version' => $version]));
     }
 
-    /**
-     * The issue rows drawn.
-     *
-     * @return Collection<int, GanttRow>
-     */
-    #[Computed]
-    public function rows(): Collection
-    {
-        return $this->lines->where('kind', 'issue')->pluck('row')->values();
-    }
-
     #[Computed]
     public function rowsTruncated(): bool
     {
@@ -237,14 +226,7 @@ new #[Layout('components.layouts.app')] class extends Component
     <div class="mb-6 flex items-center justify-between">
         <h1 class="text-xl font-semibold text-neutral-900">{{ __(':project — ガントチャート', ['project' => $project->name]) }}</h1>
         @if ($this->rangeStart !== null)
-            <div class="flex gap-2">
-                <button wire:click="exportPdf" class="btn btn-secondary">
-                    PDF
-                </button>
-                <button wire:click="exportPng" class="btn btn-secondary">
-                    PNG
-                </button>
-            </div>
+            <x-gantt.export-buttons />
         @endif
     </div>
 
