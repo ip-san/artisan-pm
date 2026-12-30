@@ -5,6 +5,7 @@ use App\Enums\QueryType;
 use App\Models\Issue;
 use App\Models\Query as SavedQuery;
 use App\Models\UserDashboardBlock;
+use App\Support\Dashboard\Blocks\CalendarBlock;
 use App\Support\Dashboard\ConfigurableDashboardBlock;
 use App\Support\Dashboard\DashboardBlock;
 use App\Support\Dashboard\DashboardBlockRegistry;
@@ -353,7 +354,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function calendarWeek(): array
     {
-        return app(\App\Support\Dashboard\Blocks\CalendarBlock::class)->weekDays(auth()->user());
+        return app(CalendarBlock::class)->weekDays(auth()->user());
     }
 }; ?>
 

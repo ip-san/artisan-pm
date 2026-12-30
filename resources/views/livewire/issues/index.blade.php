@@ -30,6 +30,7 @@ use App\Services\WorkflowService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
 use App\Support\Format\DateTimes;
+use App\Support\Format\Hours;
 use App\Support\Issues\VisibleJournals;
 use App\Support\Pagination\PageSize;
 use App\Support\Query\ColumnSort;
@@ -1204,11 +1205,11 @@ new #[Layout('components.layouts.app')] class extends Component
             'is_private' => $issue->is_private ? __('はい') : __('いいえ'),
             'description' => (string) $issue->description,
             'last_notes' => (string) $issue->getRelationValue('lastNotesJournal')?->notes,
-            'estimated_hours' => $issue->estimated_hours !== null ? \App\Support\Format\Hours::format((float) $issue->estimated_hours, false) : '',
-            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? \App\Support\Format\Hours::format($issue->visibleTotalEstimatedHours(auth()->user()), false) : '',
-            'estimated_remaining_hours' => $issue->estimated_hours !== null ? \App\Support\Format\Hours::format($issue->estimatedRemainingHours(), false) : '',
-            'spent_hours' => \App\Support\Format\Hours::format($issue->spentHours(), false),
-            'total_spent_hours' => \App\Support\Format\Hours::format($issue->visibleSpentHours(auth()->user(), withDescendants: true), false),
+            'estimated_hours' => $issue->estimated_hours !== null ? Hours::format((float) $issue->estimated_hours, false) : '',
+            'total_estimated_hours' => $issue->estimated_hours !== null || ! $issue->isLeaf() ? Hours::format($issue->visibleTotalEstimatedHours(auth()->user()), false) : '',
+            'estimated_remaining_hours' => $issue->estimated_hours !== null ? Hours::format($issue->estimatedRemainingHours(), false) : '',
+            'spent_hours' => Hours::format($issue->spentHours(), false),
+            'total_spent_hours' => Hours::format($issue->visibleSpentHours(auth()->user(), withDescendants: true), false),
             default => '',
         };
     }

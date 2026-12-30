@@ -31,6 +31,7 @@ use App\Support\Issues\AssigneeChoice;
 use App\Support\Issues\CopyOptions;
 use App\Support\Issues\IssueFieldRules;
 use App\Support\Markdown\WikiMarkdownRenderer;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -39,6 +40,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 new #[Layout('components.layouts.app')] class extends Component
 {
@@ -285,10 +287,10 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Issues of this project that could be the parent, found by id or subject.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Issue>
+     * @return EloquentCollection<int, Issue>
      */
     #[Computed]
-    public function parentSuggestions(): \Illuminate\Database\Eloquent\Collection
+    public function parentSuggestions(): EloquentCollection
     {
         return IssueSuggestions::search(auth()->user(), $this->parentSearch, $this->project, excludeIssueId: $this->issue?->id);
     }
@@ -761,7 +763,7 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Stores the files picked in the form on $issue.
      *
-     * @return array<int, \Spatie\MediaLibrary\MediaCollections\Models\Media>
+     * @return array<int, Media>
      */
     private function storeNewAttachments(Issue $issue): array
     {

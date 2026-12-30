@@ -23,6 +23,7 @@ use App\Support\Issues\IssueSuggestions;
 use App\Support\Issues\RelatedIssueColumns;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Preferences\UserPreferences;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 use Illuminate\Validation\Rule;
@@ -122,7 +123,7 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $with = RelatedIssueColumns::relationsFor(array_keys($this->relatedColumns));
 
-        (new \Illuminate\Database\Eloquent\Collection(
+        (new EloquentCollection(
             $this->issue->relationsFrom->pluck('to')->concat($this->issue->relationsTo->pluck('from'))->all()
         ))->loadMissing($with);
 
@@ -181,14 +182,14 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Direct subtasks with what the selected columns need already loaded.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Issue>
+     * @return EloquentCollection<int, Issue>
      */
     #[Computed]
-    public function subtasks(): \Illuminate\Database\Eloquent\Collection
+    public function subtasks(): EloquentCollection
     {
         // Redmine lists `issue.descendants.visible`: a subtask the viewer
         // may not see is left out.
-        return (new \Illuminate\Database\Eloquent\Collection(Issue::filterVisible($this->issue->children, auth()->user())->all()))
+        return (new EloquentCollection(Issue::filterVisible($this->issue->children, auth()->user())->all()))
             ->loadMissing(RelatedIssueColumns::relationsFor(array_keys($this->relatedColumns)));
     }
 
@@ -208,10 +209,10 @@ new #[Layout('components.layouts.app')] class extends Component
      * Issues that could be related to this one, found by id or subject; other
      * projects too when cross-project relations are allowed.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Issue>
+     * @return EloquentCollection<int, Issue>
      */
     #[Computed]
-    public function relatedSuggestions(): \Illuminate\Database\Eloquent\Collection
+    public function relatedSuggestions(): EloquentCollection
     {
         return IssueSuggestions::search(auth()->user(), $this->relatedSearch, $this->issue->project, allowOtherProjects: true, excludeIssueId: $this->issue->id);
     }

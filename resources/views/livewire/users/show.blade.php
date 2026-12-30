@@ -6,6 +6,7 @@ use App\Models\Issue;
 use App\Models\Member;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Activity\ActivityEntry;
 use App\Support\Activity\ActivityProviderRegistry;
 use App\Support\Activity\CrossProjectEntries;
 use App\Support\Format\DateTimes;
@@ -132,7 +133,7 @@ new #[Layout('components.layouts.app')] class extends Component
      * Changeset — see ActivityEntry's own doc) never contribute here, a
      * known, documented scope reduction rather than an oversight.
      *
-     * @return Collection<int, \App\Support\Activity\ActivityEntry>
+     * @return Collection<int, ActivityEntry>
      */
     #[Computed]
     public function recentActivity(): Collection

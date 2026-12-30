@@ -6,6 +6,7 @@ use App\Rules\UniqueUserValueIgnoringCase;
 use App\Services\AccountDeletionService;
 use App\Support\Auth\RequiresPasswordConfirmation;
 use App\Support\Locale\SupportedLocales;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -192,10 +193,10 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * The extra addresses this account has (plus how many more it may add).
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, EmailAddress>
+     * @return EloquentCollection<int, EmailAddress>
      */
     #[Computed]
-    public function additionalEmails(): \Illuminate\Database\Eloquent\Collection
+    public function additionalEmails(): EloquentCollection
     {
         return auth()->user()->additionalEmails()->get();
     }
