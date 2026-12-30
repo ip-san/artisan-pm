@@ -3,7 +3,8 @@
     saved query, the "save this query" toggle and, once toggled, the save
     form. Binds to what UsesSavedIssueQueriesForFiltering gives the
     component (showSaveForm, saveQuery(), loadQuery(), ...). The caller's
-    attributes land on the bar itself.
+    attributes land on the bar itself; it resolves the save form's roles
+    and permission only while the form is open.
 --}}
 @props(['savedQueries', 'canSave', 'showSaveForm', 'canManagePublicQueries', 'visibility', 'roles', 'editing'])
 <div {{ $attributes->class('mb-4 flex flex-wrap items-center gap-2 text-sm') }}>

@@ -227,9 +227,9 @@ new #[Layout('components.layouts.app')] class extends Component
         :saved-queries="$this->savedQueries"
         :can-save="$this->canSaveQueries"
         :show-save-form="$showSaveForm"
-        :can-manage-public-queries="$this->canManagePublicQueries"
+        :can-manage-public-queries="$showSaveForm && $this->canManagePublicQueries"
         :visibility="$newQueryVisibility"
-        :roles="$this->availableRoles"
+        :roles="$showSaveForm ? $this->availableRoles : collect()"
         :editing="$editingQueryId !== null" />
 
     <x-gantt.controls :zoom="$zoom" />

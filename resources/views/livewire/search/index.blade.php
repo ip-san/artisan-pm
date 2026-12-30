@@ -82,60 +82,16 @@ new #[Layout('components.layouts.app')] class extends Component
 <div>
     <h1 class="text-xl font-semibold text-neutral-900 mb-6">{{ __(':project — 検索', ['project' => $project->name]) }}</h1>
 
-    <form wire:submit="search" class="mb-6 space-y-3">
-        <div class="flex gap-2">
-            <input type="text" wire:model="query" placeholder="{{ __('検索キーワード(#123 で課題へジャンプ)') }}"
-                class="block w-full max-w-md rounded-md border-neutral-300 shadow-sm sm:text-sm">
-            <button type="submit" class="btn btn-primary">
-                {{ __('検索') }}
-            </button>
-        </div>
-        <div class="flex flex-wrap gap-4 text-sm text-neutral-700">
-            <label class="flex items-center gap-1.5">
-                <input type="checkbox" wire:model="allWords" class="rounded border-neutral-300">
-                {{ __('すべての単語を含む') }}
-            </label>
-            <label class="flex items-center gap-1.5">
-                <input type="checkbox" wire:model="titlesOnly" class="rounded border-neutral-300">
-                {{ __('タイトルのみ') }}
-            </label>
-            <label class="flex items-center gap-1.5">
-                <input type="checkbox" wire:model="openIssuesOnly" class="rounded border-neutral-300">
-                {{ __('オープンな課題のみ') }}
-            </label>
-            <span class="flex items-center gap-3" data-attachment-search>
-                {{ __('添付ファイル:') }}
-                <label class="flex items-center gap-1"><input type="radio" wire:model="attachments" value="0"> {{ __('検索しない') }}</label>
-                <label class="flex items-center gap-1"><input type="radio" wire:model="attachments" value="1"> {{ __('一緒に検索') }}</label>
-                <label class="flex items-center gap-1"><input type="radio" wire:model="attachments" value="only"> {{ __('添付のみ') }}</label>
-            </span>
-            <label class="flex items-center gap-1.5">
-                <input type="checkbox" wire:model="includeSubprojects" class="rounded border-neutral-300">
-                {{ __('サブプロジェクトを含む') }}
-            </label>
-        </div>
-    </form>
+    <x-search.form :placeholder="__('検索キーワード(#123 で課題へジャンプ)')">
+        <label class="flex items-center gap-1.5">
+            <input type="checkbox" wire:model="includeSubprojects" class="rounded border-neutral-300">
+            {{ __('サブプロジェクトを含む') }}
+        </label>
+    </x-search.form>
 
     @if (trim($query) === '')
         <p class="text-sm text-neutral-500">{{ __('検索キーワードを入力してください。') }}</p>
-    @elseif ($this->results->isEmpty())
-        <p class="text-sm text-neutral-500">{{ __('「:query」に一致する結果が見つかりませんでした。', ['query' => $query]) }}</p>
     @else
-        <p class="mb-4 text-sm text-neutral-500">{{ __(':count件の結果', ['count' => $this->results->count()]) }}</p>
-        <ul class="space-y-3">
-            @foreach ($this->pagedResults as $result)
-                <li wire:key="result-{{ $result->type }}-{{ $result->url }}" class="rounded-md border border-neutral-200 bg-surface p-4">
-                    <span class="mr-2 rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
-                        {{ $this->typeLabels()[$result->type] ?? $result->type }}
-                    </span>
-                    <a href="{{ $result->url }}" class="font-medium text-brand-bold hover:underline">{{ $result->title }}</a>
-                    @if ($result->excerpt)
-                        <p class="mt-1 text-sm text-neutral-600">{{ $result->excerpt }}</p>
-                    @endif
-                    <p class="mt-1 text-xs text-neutral-500">{{ \App\Support\Format\DateTimes::dateTime($result->updatedAt) }}</p>
-                </li>
-            @endforeach
-        </ul>
-        <div class="mt-4">{{ $this->pagedResults->links() }}</div>
+        <x-search.results :query="$query" :results="$this->results" :paged-results="$this->pagedResults" :type-labels="$this->typeLabels()" />
     @endif
 </div>
