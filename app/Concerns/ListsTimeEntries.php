@@ -6,6 +6,7 @@ namespace App\Concerns;
 
 use App\Enums\QueryType;
 use App\Models\Project;
+use App\Models\Query as SavedQuery;
 use App\Models\TimeEntry;
 use App\Support\Format\DateTimes;
 use App\Support\Format\Hours;
@@ -78,6 +79,31 @@ trait ListsTimeEntries
     public function displayColumnLabels(): array
     {
         return ListDefaults::timeEntryColumnLabels();
+    }
+
+    /**
+     * Shows a saved query the viewer may see: its filters, columns (the
+     * given defaults when it names none), grouping and first sort level.
+     *
+     * @param  array<int, string>  $defaultColumns
+     */
+    private function openSavedTimeEntryQuery(SavedQuery $query, array $defaultColumns): void
+    {
+        abort_unless($query->visibleTo(auth()->user()), 403);
+
+        $this->applySavedQueryFilters($query);
+
+        $this->columns = $query->column_names !== [] ? $query->column_names : $defaultColumns;
+        $this->groupBy = $query->group_by;
+
+        $this->sortKey = null;
+        $this->sortDirection = 'asc';
+
+        if ($query->sort_criteria !== [] && $query->sort_criteria !== null) {
+            [$this->sortKey, $this->sortDirection] = $query->sort_criteria[0];
+        }
+
+        unset($this->timeEntries, $this->groupedTimeEntries);
     }
 
     protected function savedQueryType(): QueryType

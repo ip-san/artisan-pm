@@ -152,21 +152,7 @@ new #[Layout('components.layouts.app')] class extends Component
     {
         $query = SavedQuery::query()->where('type', QueryType::TimeEntry->value)->whereNull('project_id')->findOrFail($queryId);
 
-        abort_unless($query->visibleTo(auth()->user()), 403);
-
-        $this->applySavedQueryFilters($query);
-
-        $this->columns = $query->column_names !== [] ? $query->column_names : ['project_id', ...ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS];
-        $this->groupBy = $query->group_by;
-
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-
-        if ($query->sort_criteria !== [] && $query->sort_criteria !== null) {
-            [$this->sortKey, $this->sortDirection] = $query->sort_criteria[0];
-        }
-
-        unset($this->timeEntries, $this->groupedTimeEntries);
+        $this->openSavedTimeEntryQuery($query, ['project_id', ...ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS]);
     }
 }; ?>
 

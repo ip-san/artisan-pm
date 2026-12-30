@@ -149,21 +149,7 @@ new #[Layout('components.layouts.app')] class extends Component
             ->where(fn ($q) => $q->where('project_id', $this->project->id)->orWhereNull('project_id'))
             ->findOrFail($queryId);
 
-        abort_unless($query->visibleTo(auth()->user()), 403);
-
-        $this->applySavedQueryFilters($query);
-
-        $this->columns = $query->column_names !== [] ? $query->column_names : ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS;
-        $this->groupBy = $query->group_by;
-
-        $this->sortKey = null;
-        $this->sortDirection = 'asc';
-
-        if ($query->sort_criteria !== [] && $query->sort_criteria !== null) {
-            [$this->sortKey, $this->sortDirection] = $query->sort_criteria[0];
-        }
-
-        unset($this->timeEntries, $this->groupedTimeEntries);
+        $this->openSavedTimeEntryQuery($query, ListDefaults::DEFAULT_TIME_ENTRY_COLUMNS);
     }
 
     #[Computed]
