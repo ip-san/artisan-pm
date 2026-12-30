@@ -5,17 +5,14 @@ use App\Concerns\ListsProjectColumns;
 use App\Concerns\ManagesSavedQueries;
 use App\Concerns\ReordersColumns;
 use App\Concerns\SelectsPageSize;
-use App\Enums\ProjectStatus;
 use App\Enums\QueryType;
 use App\Models\CustomField;
-use App\Models\CustomFieldValue;
 use App\Models\Project;
 use App\Models\Query as SavedQuery;
 use App\Models\Setting;
 use App\Support\Activity\ProjectLastActivity;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Export\CsvWriter;
-use App\Support\Format\DateTimes;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Query\DefaultProjectQuery;
 use App\Support\Query\ProjectFilterFieldRegistry;
@@ -25,7 +22,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -298,38 +294,11 @@ new #[Layout('components.layouts.app')] class extends Component
     }
 
     /**
-     * The plain-text value of one column for one project.
-     *
-     * @param  Collection<int, Carbon>|null  $lastActivityDates  defaults to the listed projects' (lastActivityDates())
+     * A parent the viewer cannot see stays unnamed.
      */
-    public function columnValue(Project $project, string $key, ?Collection $lastActivityDates = null): string
+    protected function parentColumnText(Project $project): string
     {
-        if (str_starts_with($key, 'cf_')) {
-            return $project->customFieldValues
-                ->where('custom_field_id', (int) substr($key, 3))
-                ->map(fn (CustomFieldValue $value) => (string) $value->displayValue())
-                ->filter(fn (string $value) => $value !== '')
-                ->join(', ');
-        }
-
-        return match ($key) {
-            'name' => $project->name,
-            'identifier' => $project->identifier,
-            'description' => Str::limit((string) $project->description, 255),
-            'status' => match ($project->status) {
-                ProjectStatus::Closed => __('クローズ'),
-                ProjectStatus::Archived => __('アーカイブ済み'),
-                default => __('アクティブ'),
-            },
-            'homepage' => (string) $project->homepage,
-            // A parent the viewer cannot see stays unnamed.
-            'parent_id' => $project->parent !== null && $this->visibleProjectIds->contains($project->parent_id) ? $project->parent->name : '',
-            'is_public' => $project->is_public ? __('はい') : __('いいえ'),
-            'created_at' => DateTimes::dateTime($project->created_at) ?? '',
-            'updated_at' => DateTimes::dateTime($project->updated_at) ?? '',
-            'last_activity_date' => DateTimes::date(($lastActivityDates ?? $this->lastActivityDates)->get($project->id)) ?? '',
-            default => '',
-        };
+        return $project->parent !== null && $this->visibleProjectIds->contains($project->parent_id) ? $project->parent->name : '';
     }
 
     /**
