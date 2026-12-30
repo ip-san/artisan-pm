@@ -85,6 +85,22 @@ trait HasCustomFields
     }
 
     /**
+     * Each relevant custom field with its value as a detail page shows it,
+     * a multi-value field's values joined with commas.
+     *
+     * @return Collection<int, array{field: CustomField, value: mixed}>
+     */
+    public function customFieldDisplayValues(): Collection
+    {
+        return $this->relevantCustomFields()->map(fn (CustomField $field) => [
+            'field' => $field,
+            'value' => $field->multiple
+                ? $this->customFieldValues->where('custom_field_id', $field->id)->map(fn (CustomFieldValue $value) => $value->displayValue())->join(', ')
+                : $this->customDisplayValue($field),
+        ]);
+    }
+
+    /**
      * This model's custom field values shaped for a Livewire form
      * property: field id => scalar, or array of scalars for a
      * multi-value field. Every custom-field-capable form's mount()

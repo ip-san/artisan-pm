@@ -422,12 +422,7 @@ new #[Layout('components.layouts.app')] class extends Component
     #[Computed]
     public function customFieldDisplayValues(): Collection
     {
-        return $this->issue->relevantCustomFields()->map(fn (CustomField $field) => [
-            'field' => $field,
-            'value' => $field->multiple
-                ? $this->issue->customFieldValues->where('custom_field_id', $field->id)->map(fn ($v) => $v->displayValue())->join(', ')
-                : $this->issue->customDisplayValue($field),
-        ]);
+        return $this->issue->customFieldDisplayValues();
     }
 
     public function quote(int $journalId): void
