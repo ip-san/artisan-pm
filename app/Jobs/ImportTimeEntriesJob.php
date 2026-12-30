@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Concerns\ImportsCsvRows;
 use App\Enums\ImportStatus;
 use App\Models\Enumeration;
 use App\Models\Issue;
@@ -12,13 +13,11 @@ use App\Models\User;
 use App\Services\TimeEntryService;
 use App\Support\Authorization\AuthorizationService;
 use App\Support\Format\Hours;
-use App\Support\Import\CsvReader;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Throwable;
 
@@ -31,18 +30,7 @@ use Throwable;
  */
 final class ImportTimeEntriesJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    public int $tries = 1;
-
-    /**
-     * A large CSV can take minutes. Kept under the database queue's
-     * retry_after (660s) and the 15-minute overlap lock of the scheduler's
-     * queue:work (routes/console.php), so no second worker picks the
-     * import up while it is still running. Only enforced where the pcntl
-     * extension is available.
-     */
-    public int $timeout = 600;
+    use Dispatchable, ImportsCsvRows, InteractsWithQueue, Queueable, SerializesModels;
 
     public function __construct(
         private readonly TimeEntryImport $import,
@@ -50,22 +38,13 @@ final class ImportTimeEntriesJob implements ShouldQueue
 
     public function handle(AuthorizationService $authorization, TimeEntryService $timeEntries): void
     {
-        $this->import->update(['status' => ImportStatus::Processing]);
+        $csv = $this->readImportFile();
 
-        $disk = Storage::disk('local');
-
-        if (! $disk->exists($this->import->file_path)) {
-            $this->import->update([
-                'status' => ImportStatus::Failed,
-                'errors' => [['row' => 0, 'message' => __('アップロードされたファイルが見つかりません。')]],
-            ]);
-
+        if ($csv === null) {
             return;
         }
 
-        ['header' => $header, 'rows' => $rows] = CsvReader::read($disk->path($this->import->file_path));
-
-        $this->import->update(['total_rows' => count($rows)]);
+        ['header' => $header, 'rows' => $rows] = $csv;
 
         $mapping = $this->import->column_mapping;
         $errors = [];
@@ -160,27 +139,5 @@ final class ImportTimeEntriesJob implements ShouldQueue
             'spent_on' => $spentOn,
             'comments' => $this->mapped($record, $mapping, 'comments'),
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $record
-     * @param  array<string, string>  $mapping
-     */
-    private function mapped(array $record, array $mapping, string $field): ?string
-    {
-        $column = $mapping[$field] ?? null;
-
-        if ($column === null || ! array_key_exists($column, $record)) {
-            return null;
-        }
-
-        $value = $record[$column];
-
-        return $value === null ? null : trim((string) $value);
-    }
-
-    public function failed(Throwable $e): void
-    {
-        $this->import->update(['status' => ImportStatus::Failed]);
     }
 }
