@@ -33,15 +33,7 @@ new #[Layout('components.layouts.app')] class extends Component
 }; ?>
 
 <div class="max-w-3xl">
-    <p class="mb-2 text-sm text-neutral-500">
-        <a href="{{ route('wiki.show', [$project, $wikiPage]) }}" class="text-brand-bold hover:underline">
-            {{ $wikiPage->title }}
-        </a>
-        —
-        <a href="{{ route('wiki.history', [$project, $wikiPage]) }}" class="text-brand-bold hover:underline">
-            {{ __('履歴') }}
-        </a>
-    </p>
+    <x-wiki.history-breadcrumb :project="$project" :wiki-page="$wikiPage" />
 
     <div class="mb-4 flex items-center justify-between rounded-md border border-warning-subtler bg-warning-subtlest px-4 py-2 text-sm text-warning-bolder">
         <span>
