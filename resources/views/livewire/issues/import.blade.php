@@ -23,38 +23,6 @@ new #[Layout('components.layouts.app')] class extends Component
     /**
      * Target Issue fields a CSV column can be mapped to, and their labels.
      *
-     * @var array<string, string>
-     */
-    public const IMPORTABLE_FIELDS = [
-        'subject' => '題名(必須)',
-        'description' => '説明',
-        'tracker' => 'トラッカー(名前)',
-        'status' => 'ステータス(名前)',
-        'priority' => '優先度(名前)',
-        'assigned_to' => '担当者(ログインID・氏名・メールアドレス)',
-        'category' => 'カテゴリ(名前)',
-        'fixed_version' => '対象バージョン(名前)',
-        'parent' => '親課題(#番号)',
-        'is_private' => '非公開フラグ',
-        'start_date' => '開始日',
-        'due_date' => '期日',
-        'done_ratio' => '進捗率',
-        'estimated_hours' => '予定工数',
-        'unique_id' => '一意なID',
-        'relation_relates' => '関連',
-        'relation_blocks' => 'ブロックする',
-        'relation_blocked' => 'ブロックされている',
-        'relation_duplicates' => '重複する',
-        'relation_duplicated' => '重複されている',
-        'relation_precedes' => '先行',
-        'relation_follows' => '後続',
-        'relation_copied_to' => 'コピー先',
-        'relation_copied_from' => 'コピー元',
-    ];
-
-    /**
-     * Translated labels for IMPORTABLE_FIELDS (constants can't call __()).
-     *
      * @return array<string, string>
      */
     public function importableFieldLabels(): array
@@ -151,7 +119,7 @@ new #[Layout('components.layouts.app')] class extends Component
 
         $this->headers = CsvReader::header($this->csvFile->getRealPath());
 
-        foreach (array_keys(self::IMPORTABLE_FIELDS) as $field) {
+        foreach (array_keys($this->importableFieldLabels()) as $field) {
             $match = collect($this->headers)->first(
                 fn (string $header) => Str::contains(Str::lower($header), $field)
             );
@@ -215,26 +183,10 @@ new #[Layout('components.layouts.app')] class extends Component
                 <h2 class="text-sm font-semibold text-neutral-900 mb-3">{{ __('列のマッピング') }}</h2>
                 <div class="space-y-3">
                     @foreach ($this->importableFieldLabels() as $field => $label)
-                        <div class="grid grid-cols-2 items-center gap-3">
-                            <label for="field-mapping-{{ $field }}" class="text-sm text-neutral-700">{{ $label }}</label>
-                            <select id="field-mapping-{{ $field }}" wire:model="mapping.{{ $field }}" class="block w-full rounded-md border-neutral-300 text-sm">
-                                <option value="">{{ __('(マッピングしない)') }}</option>
-                                @foreach ($headers as $header)
-                                    <option value="{{ $header }}">{{ $header }}</option>
-                                @endforeach
-                            </select>
-                        </div>
+                        <x-import.column-mapping-row :field="$field" :label="$label" :headers="$headers" />
                     @endforeach
                     @foreach ($this->mappableCustomFields as $customField)
-                        <div class="grid grid-cols-2 items-center gap-3" wire:key="import-cf-{{ $customField->id }}">
-                            <label for="field-mapping-cf_{{ $customField->id }}" class="text-sm text-neutral-700">{{ $customField->is_required ? $customField->name.__('(必須)') : $customField->name }}</label>
-                            <select id="field-mapping-cf_{{ $customField->id }}" wire:model="mapping.cf_{{ $customField->id }}" class="block w-full rounded-md border-neutral-300 text-sm">
-                                <option value="">{{ __('(マッピングしない)') }}</option>
-                                @foreach ($headers as $header)
-                                    <option value="{{ $header }}">{{ $header }}</option>
-                                @endforeach
-                            </select>
-                        </div>
+                        <x-import.column-mapping-row :field="'cf_'.$customField->id" :label="$customField->is_required ? $customField->name.__('(必須)') : $customField->name" :headers="$headers" wire:key="import-cf-{{ $customField->id }}" />
                     @endforeach
                 </div>
                 @error('mapping.subject') <p class="mt-2 text-sm text-danger-bolder">{{ $message }}</p> @enderror

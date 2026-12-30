@@ -122,15 +122,7 @@ new #[Layout('components.layouts.app')] class extends Component
                 <h2 class="text-sm font-semibold text-neutral-900 mb-3">{{ __('列のマッピング') }}</h2>
                 <div class="space-y-3">
                     @foreach ($this->importableFieldLabels() + $this->customFields->mapWithKeys(fn ($field) => ["cf_{$field->id}" => $field->name])->all() as $field => $label)
-                        <div class="grid grid-cols-2 items-center gap-3" wire:key="user-import-map-{{ $field }}">
-                            <label for="field-mapping-{{ $field }}" class="text-sm text-neutral-700">{{ $label }}</label>
-                            <select id="field-mapping-{{ $field }}" wire:model="mapping.{{ $field }}" class="block w-full rounded-md border-neutral-300 text-sm">
-                                <option value="">{{ __('(マッピングしない)') }}</option>
-                                @foreach ($headers as $header)
-                                    <option value="{{ $header }}">{{ $header }}</option>
-                                @endforeach
-                            </select>
-                        </div>
+                        <x-import.column-mapping-row :field="$field" :label="$label" :headers="$headers" wire:key="user-import-map-{{ $field }}" />
                     @endforeach
                 </div>
                 @error('mapping.login') <p class="mt-2 text-sm text-danger-bolder">{{ $message }}</p> @enderror
