@@ -5,6 +5,7 @@ use App\Models\WikiPage;
 use App\Services\WikiPageService;
 use App\Support\Markdown\WikiMarkdownRenderer;
 use App\Support\Wiki\WikiExportFilename;
+use App\Support\Wiki\WikiHtmlExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -105,22 +106,7 @@ new #[Layout('components.layouts.app')] class extends Component
             return $page->currentVersion?->text ?? '';
         }
 
-        $title = e($page->title);
-        $body = app(WikiMarkdownRenderer::class)->render($page->currentVersion?->text ?? '', $this->project, $page->attachments(), $page);
-
-        return <<<HTML
-            <!DOCTYPE html>
-            <html lang="ja">
-            <head>
-            <meta charset="UTF-8">
-            <title>{$title}</title>
-            </head>
-            <body>
-            <h1>{$title}</h1>
-            {$body}
-            </body>
-            </html>
-            HTML;
+        return WikiHtmlExport::document($page, $this->project);
     }
 
     /**
