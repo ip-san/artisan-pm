@@ -8,6 +8,8 @@ use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Setting;
 use App\Models\WikiPage;
+use Closure;
+use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use Illuminate\Support\Facades\Cache;
@@ -359,6 +361,27 @@ final class WikiMarkdownRenderer
      */
     private function replaceCollapseBlocks(string $html, array $blocks): string
     {
+        return $this->replacePlaceholderParagraphs($html, $blocks, function (DOMDocument $document, DOMElement $paragraph, array $block): void {
+            $details = HtmlFragment::load(
+                '<details><summary>'.e($block['label']).'</summary>'.$block['body'].'</details>'
+            )->getElementsByTagName('details')->item(0);
+
+            $paragraph->parentNode->replaceChild($document->importNode($details, true), $paragraph);
+        });
+    }
+
+    /**
+     * Hands each paragraph of $html that holds nothing but one of the
+     * $blocks' placeholders to $replace, with the block it stands for.
+     * The HTML comes back untouched when no placeholder is found.
+     *
+     * @template TBlock
+     *
+     * @param  array<string, TBlock>  $blocks
+     * @param  Closure(DOMDocument, DOMElement, TBlock): void  $replace
+     */
+    private function replacePlaceholderParagraphs(string $html, array $blocks, Closure $replace): string
+    {
         if ($blocks === []) {
             return $html;
         }
@@ -373,11 +396,7 @@ final class WikiMarkdownRenderer
                 continue;
             }
 
-            $details = HtmlFragment::load(
-                '<details><summary>'.e($blocks[$placeholder]['label']).'</summary>'.$blocks[$placeholder]['body'].'</details>'
-            )->getElementsByTagName('details')->item(0);
-
-            $paragraph->parentNode->replaceChild($document->importNode($details, true), $paragraph);
+            $replace($document, $paragraph, $blocks[$placeholder]);
             $changed = true;
         }
 
@@ -489,31 +508,15 @@ final class WikiMarkdownRenderer
      */
     private function replaceIncludeMacros(string $html, array $blocks): string
     {
-        if ($blocks === []) {
-            return $html;
-        }
-
-        $document = HtmlFragment::load($html);
-        $changed = false;
-
-        foreach (iterator_to_array($document->getElementsByTagName('p')) as $paragraph) {
-            $placeholder = trim($paragraph->textContent);
-
-            if (! isset($blocks[$placeholder])) {
-                continue;
-            }
-
-            $wrapper = HtmlFragment::load($blocks[$placeholder])->getElementsByTagName('div')->item(0);
+        return $this->replacePlaceholderParagraphs($html, $blocks, function (DOMDocument $document, DOMElement $paragraph, string $block): void {
+            $wrapper = HtmlFragment::load($block)->getElementsByTagName('div')->item(0);
 
             foreach (iterator_to_array($wrapper->childNodes) as $child) {
                 $paragraph->parentNode->insertBefore($document->importNode($child, true), $paragraph);
             }
 
             $paragraph->parentNode->removeChild($paragraph);
-            $changed = true;
-        }
-
-        return $changed ? HtmlFragment::innerHtml($document) : $html;
+        });
     }
 
     /**
