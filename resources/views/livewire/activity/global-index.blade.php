@@ -159,27 +159,7 @@ new #[Layout('components.layouts.app')] class extends Component
         <a href="{{ route('activity.global-atom', ['key' => auth()->user()?->atomKey(), 'userId' => $userId]) }}" class="text-xs text-warning-bolder hover:underline">Atom</a>
     </div>
 
-    @forelse ($this->groupedEntries as $date => $dayEntries)
-        <div wire:key="activity-day-{{ $date }}" class="mb-6">
-            <h2 class="mb-2 text-sm font-semibold text-neutral-900">{{ \App\Support\Format\DateTimes::date($date) }}</h2>
-            <ul class="space-y-2">
-                @foreach ($dayEntries as $entry)
-                    <li wire:key="activity-{{ $entry->type }}-{{ $entry->url }}-{{ $entry->occurredAt->timestamp }}"
-                        class="rounded-md border border-neutral-200 bg-surface p-3">
-                        <span class="mr-2 rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
-                            {{ $this->providerLabels[$entry->type] ?? $entry->type }}
-                        </span>
-                        <a href="{{ $entry->url }}" class="text-brand-bold hover:underline">{{ $entry->title }}</a>
-                        @if ($entry->authorName)
-                            <span class="text-sm text-neutral-500">— {{ $entry->authorName }}</span>
-                        @endif
-                    </li>
-                @endforeach
-            </ul>
-        </div>
-    @empty
-        <p class="text-sm text-neutral-500">{{ __('この期間の活動はありません。') }}</p>
-    @endforelse
+    <x-activity.entries :grouped-entries="$this->groupedEntries" :provider-labels="$this->providerLabels" />
 
     <div class="mt-4 flex justify-between text-sm">
         <button wire:click="previousPeriod" data-activity-previous class="text-brand-bold hover:underline">« {{ __('前の期間') }}</button>
